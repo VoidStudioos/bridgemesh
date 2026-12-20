@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>BridgeMesh — پنل تونل ایران ⇄ خارج</title>
+  <style>
+    :root { --bg:#0b1020; --card:#131a2e; --border:#24304f; --text:#e6edf7; --muted:#8fa3bf; --accent:#3b82f6; --ok:#22c55e; --bad:#ef4444; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); }
+    header { display:flex; align-items:center; justify-content:space-between; padding:16px 24px; border-bottom:1px solid var(--border); background:#0f1526; }
+    header h1 { margin:0; font-size:18px; }
+    .badge { padding:4px 10px; border-radius:999px; font-size:12px; background:#1e293b; color:var(--muted); border:1px solid var(--border); }
+    main { max-width:1100px; margin:24px auto; padding:0 16px; display:grid; gap:16px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }
+    .card h2 { margin:0 0 12px; font-size:15px; color:#cbd5e1; }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th, td { text-align:right; padding:8px; border-bottom:1px solid var(--border); }
+    th { color:var(--muted); font-weight:500; }
+    .ok { color:var(--ok); }
+    .bad { color:var(--bad); }
+    button { background:var(--accent); color:#fff; border:none; border-radius:8px; padding:8px 14px; cursor:pointer; font-size:13px; }
+    button.sec { background:#1e293b; border:1px solid var(--border); }
+    pre { background:#090d19; border:1px solid var(--border); padding:12px; border-radius:8px; overflow:auto; direction:ltr; text-align:left; font-size:12px; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>BridgeMesh</h1>
+    <div class="row">
+      <span id="roleBadge" class="badge">...</span>
+      <button class="sec" onclick="runProbe()">تست سلامت و انتخاب مسیر</button>
+    </div>
+  </header>
+  <main>
+    <div class="card">
+      <h2>تونل‌ها</h2>
+      <table>
+        <thead>
+          <tr><th>نام</th><th>موتور</th><th>ترنسپورت</th><th>آدرس</th><th>پورت</th><th>وضعیت</th><th>پینگ</th><th>عملیات</th></tr>
+        </thead>
+        <tbody id="tunnelsBody"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2>باندل جفت‌سازی یک‌خطی (Pairing Bundle)</h2>
+      <div class="row">
+        <button onclick="genBundle()">تولید باندل bm1_</button>
+        <span id="bundleNote" class="badge">بدون قفل لایسنس • MIT</span>
+      </div>
+      <pre id="bundleOut">برای تولید توکن اتصال سرور ایران و خارج، دکمه بالا را بزنید.</pre>
+    </div>
+    <div class="card">
+      <h2>خروجی کانفیگ درایور</h2>
+      <pre id="cfgOut">یک تونل را انتخاب کنید.</pre>
+    </div>
+    <div class="card">
+      <h2>اوت‌باندها / مالتی‌ریجن</h2>
+      <table>
+        <thead>
+          <tr><th>نام</th><th>نوع</th><th>منطقه</th><th>وضعیت</th></tr>
+        </thead>
+        <tbody id="outboundsBody"></tbody>
+      </table>
+    </div>
+  </main>
+  <script>
+    async function load() {
+      const s = await fetch('/api/status').then(r => r.json());
+      document.getElementById('roleBadge').textContent = `${s.node_name} (${s.role})`;
+      const tb = document.getElementById('tunnelsBody');
+      tb.innerHTML = (s.tunnels || []).map(t => `
+        <tr>
+          <td>${t.name}</td>
+          <td>${t.driver}</td>
+          <td>${t.transport}</td>
+          <td dir="ltr">${t.remote_addr}</td>
+          <td>${t.control_port}</td>
+          <td class="${t.healthy ? 'ok' : 'bad'}">${t.healthy ? 'سالم' : 'نامشخص/قطع'}</td>
+          <td>${t.last_latency_ms ? t.last_latency_ms + ' ms' : '-'}</td>
+          <td><button class="sec" onclick="showCfg('${t.id}')">کانفیگ</button></td>
+        </tr>`).join('');
+      const ob = document.getElementById('outboundsBody');
+      ob.innerHTML = (s.outbounds || []).map(o => `
+        <tr>
+          <td>${o.name}</td>
+          <td>${o.kind}</td>
+          <td>${o.region}</td>
+          <td class="${o.enabled ? 'ok' : 'bad'}">${o.enabled ? 'فعال' : 'غیرفعال'}</td>
+        </tr>`).join('');
+    }
+    async function runProbe() {
+      const r = await fetch('/api/probe', { method: 'POST' }).then(x => x.json());
+      await load();
+      alert('تست سلامت انجام شد. تونل فعال: ' + (r.active_tunnel_id || '-'));
+    }
+    async function genBundle() {
+      const r = await fetch('/api/bundle', { method: 'POST' }).then(x => x.json());
+      document.getElementById('bundleOut').textContent = r.bundle || r.error;
+    }
+    async function showCfg(id) {
+      const r = await fetch('/api/tunnels/' + encodeURIComponent(id) + '/config').then(x => x.json());
+      document.getElementById('cfgOut').textContent = r.config || r.error;
+    }
+    load();
+  </script>
+</body>
+</html>

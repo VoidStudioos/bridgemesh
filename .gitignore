@@ -1,0 +1,7 @@
+bin/
+*.exe
+*.db
+*.log
+config.json
+data/
+.env
