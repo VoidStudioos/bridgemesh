@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>BridgeMesh v0.2.0 — پنل تونل ایران ⇄ خارج</title>
+  <title>BridgeMesh v0.4.0 — پنل تونل ایران ⇄ خارج</title>
   <style>
     :root { --bg:#0b1020; --card:#131a2e; --border:#24304f; --text:#e6edf7; --muted:#8fa3bf; --accent:#3b82f6; --ok:#22c55e; --bad:#ef4444; }
     * { box-sizing:border-box; }
@@ -29,12 +29,13 @@
 </head>
 <body>
   <header>
-    <h1>BridgeMesh v0.2.0</h1>
+    <h1>BridgeMesh v0.4.0</h1>
     <div class="row">
       <span id="roleBadge" class="badge">...</span>
       <button class="sec" onclick="runProbe()">تست سلامت</button>
       <button class="sec" onclick="doRollback()">Rollback</button>
       <button class="sec" onclick="showSysctl()">Sysctl / BBR</button>
+      <button class="sec" onclick="exportBackup()">خروجی بکاپ</button>
     </div>
   </header>
   <main>
@@ -43,8 +44,8 @@
       <div class="row">
         <input id="tName" placeholder="نام تونل" />
         <select id="tDriver"></select>
-        <input id="tTransport" placeholder="ترنسپورت (مثل tcpmux)" value="tcpmux" />
-        <input id="tRemote" placeholder="آی‌پی سرور ایران/مقصد" value="127.0.0.1" />
+        <input id="tTransport" placeholder="ترنسپورت" value="tcpmux" />
+        <input id="tRemote" placeholder="آی‌پی مقصد" value="127.0.0.1" />
         <input id="tPort" type="number" placeholder="پورت" value="3080" style="width:90px" />
         <button onclick="addTunnel()">افزودن</button>
       </div>
@@ -59,6 +60,30 @@
       </table>
     </div>
     <div class="card">
+      <h2>حامل‌های GRE و عبور L2TP/IPsec</h2>
+      <div class="row">
+        <select id="cKind">
+          <option value="direct">Direct GRE (47)</option>
+          <option value="wss">WSS</option>
+          <option value="6to4">6to4 (41)</option>
+          <option value="4in6">4in6</option>
+        </select>
+        <input id="cLocal" placeholder="IP محلی" value="1.1.1.1" />
+        <input id="cRemote" placeholder="IP مقابل" value="2.2.2.2" />
+        <input id="cInner" placeholder="IP داخلی" value="10.10.10.1/30" />
+        <button onclick="genCarrier()">تولید دستورات GRE/L2TP</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>بنچمارک TCP</h2>
+      <div class="row">
+        <input id="bHost" placeholder="Host/IP" value="127.0.0.1" />
+        <input id="bPort" type="number" placeholder="Port" value="3080" style="width:90px" />
+        <input id="bSamples" type="number" placeholder="Samples" value="5" style="width:80px" />
+        <button onclick="runBench()">اجرای بنچمارک</button>
+      </div>
+    </div>
+    <div class="card">
       <h2>باندل جفت‌سازی یک‌خطی (bm1_)</h2>
       <div class="row">
         <button onclick="genBundle()">تولید باندل bm1_</button>
@@ -67,8 +92,22 @@
       <pre id="bundleOut">برای تولید توکن اتصال سرور ایران و خارج، دکمه بالا را بزنید.</pre>
     </div>
     <div class="card">
-      <h2>خروجی کانفیگ / Systemd / Sysctl</h2>
-      <pre id="cfgOut">یک تونل را انتخاب کنید.</pre>
+      <h2>خروجی کانفیگ / Systemd / Sysctl / Carrier / Benchmark / Backup</h2>
+      <pre id="cfgOut">یک عملیات یا تونل را انتخاب کنید.</pre>
+    </div>
+    <div class="card">
+      <h2>کلاستر (نودها)</h2>
+      <div class="row" style="margin-bottom:8px">
+        <input id="nId" placeholder="ID نود" />
+        <input id="nName" placeholder="نام نود" />
+        <select id="nRole"><option value="hub">hub</option><option value="spoke">spoke</option></select>
+        <input id="nAddr" placeholder="IP نود" />
+        <button onclick="addNode()">افزودن نود</button>
+      </div>
+      <table>
+        <thead><tr><th>ID</th><th>نام</th><th>نقش</th><th>آدرس</th></tr></thead>
+        <tbody id="nodesBody"></tbody>
+      </table>
     </div>
     <div class="card">
       <h2>اوت‌باندها / مالتی‌ریجن</h2>
@@ -80,19 +119,17 @@
   </main>
   <script>
     async function load() {
-      const [s, drivers] = await Promise.all([
+      const [s, drivers, nodes] = await Promise.all([
         fetch('/api/status').then(r => r.json()),
-        fetch('/api/drivers').then(r => r.json())
+        fetch('/api/drivers').then(r => r.json()),
+        fetch('/api/cluster/nodes').then(r => r.json())
       ]);
       document.getElementById('roleBadge').textContent = `${s.node_name} (${s.role})`;
       document.getElementById('tDriver').innerHTML = drivers.map(d => `<option value="${d.id}">${d.name} (${d.category})</option>`).join('');
       document.getElementById('tunnelsBody').innerHTML = (s.tunnels || []).map(t => `
         <tr>
-          <td>${t.name}</td>
-          <td>${t.driver}</td>
-          <td>${t.transport}</td>
-          <td dir="ltr">${t.remote_addr}</td>
-          <td>${t.control_port}</td>
+          <td>${t.name}</td><td>${t.driver}</td><td>${t.transport}</td>
+          <td dir="ltr">${t.remote_addr}</td><td>${t.control_port}</td>
           <td class="${t.healthy ? 'ok' : 'bad'}">${t.healthy ? 'سالم' : 'نامشخص/قطع'}</td>
           <td>${t.last_latency_ms ? t.last_latency_ms + ' ms' : '-'}</td>
           <td class="row">
@@ -101,6 +138,8 @@
             <button class="danger" onclick="delTunnel('${t.id}')">حذف</button>
           </td>
         </tr>`).join('');
+      document.getElementById('nodesBody').innerHTML = (nodes || []).map(n => `
+        <tr><td>${n.id}</td><td>${n.name}</td><td>${n.role}</td><td dir="ltr">${n.addr}</td></tr>`).join('');
       document.getElementById('outboundsBody').innerHTML = (s.outbounds || []).map(o => `
         <tr>
           <td>${o.name}</td><td>${o.kind}</td><td>${o.region}</td>
@@ -122,6 +161,41 @@
     async function delTunnel(id) {
       await fetch('/api/tunnels/' + encodeURIComponent(id), { method: 'DELETE' });
       await load();
+    }
+    async function genCarrier() {
+      const body = {
+        name: 'bm-gre',
+        kind: document.getElementById('cKind').value,
+        local_ip: document.getElementById('cLocal').value,
+        remote_ip: document.getElementById('cRemote').value,
+        inner_ip: document.getElementById('cInner').value
+      };
+      const r = await fetch('/api/carriers', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) }).then(x => x.json());
+      document.getElementById('cfgOut').textContent = (r.commands || '') + '\n' + (r.l2tp || r.error || '');
+    }
+    async function runBench() {
+      const body = {
+        host: document.getElementById('bHost').value,
+        port: parseInt(document.getElementById('bPort').value, 10) || 3080,
+        samples: parseInt(document.getElementById('bSamples').value, 10) || 5
+      };
+      const r = await fetch('/api/benchmark', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) }).then(x => x.json());
+      document.getElementById('cfgOut').textContent = JSON.stringify(r, null, 2);
+    }
+    async function addNode() {
+      const body = {
+        id: document.getElementById('nId').value,
+        name: document.getElementById('nName').value,
+        role: document.getElementById('nRole').value,
+        addr: document.getElementById('nAddr').value,
+        online: true
+      };
+      await fetch('/api/cluster/nodes', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      await load();
+    }
+    async function exportBackup() {
+      const r = await fetch('/api/backup').then(x => x.json());
+      document.getElementById('cfgOut').textContent = JSON.stringify(r, null, 2);
     }
     async function runProbe() {
       const r = await fetch('/api/probe', { method: 'POST' }).then(x => x.json());
