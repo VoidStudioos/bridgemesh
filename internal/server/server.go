@@ -9,7 +9,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/VoidStudioos/bridgemesh/internal/backup"
+	"github.com/VoidStudioos/bridgemesh/internal/benchmark"
 	"github.com/VoidStudioos/bridgemesh/internal/bundle"
+	"github.com/VoidStudioos/bridgemesh/internal/carrier"
+	"github.com/VoidStudioos/bridgemesh/internal/cluster"
 	"github.com/VoidStudioos/bridgemesh/internal/config"
 	"github.com/VoidStudioos/bridgemesh/internal/driver"
 	"github.com/VoidStudioos/bridgemesh/internal/outbound"
@@ -26,6 +30,7 @@ type Server struct {
 	secret    string
 	authToken string
 	wd        *watchdog.Watchdog
+	cluster   *cluster.Registry
 	mux       *http.ServeMux
 }
 
@@ -41,6 +46,7 @@ func NewWithOptions(store *config.Store, secret, authToken string, wd *watchdog.
 		secret:    secret,
 		authToken: authToken,
 		wd:        wd,
+		cluster:   cluster.NewRegistry(),
 		mux:       http.NewServeMux(),
 	}
 	s.routes()
@@ -67,6 +73,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/watchdog/rollback", s.handleRollback)
 	s.mux.HandleFunc("/api/sysctl", s.handleSysctl)
 	s.mux.HandleFunc("/api/bundle", s.handleBundle)
+	s.mux.HandleFunc("/api/carriers", s.handleCarrier)
+	s.mux.HandleFunc("/api/benchmark", s.handleBenchmark)
+	s.mux.HandleFunc("/api/backup", s.handleBackup)
+	s.mux.HandleFunc("/api/cluster/nodes", s.handleClusterNodes)
 	s.mux.HandleFunc("/api/tunnels", s.handleTunnels)
 	s.mux.HandleFunc("/api/tunnels/", s.handleTunnelItem)
 
@@ -265,6 +275,91 @@ func (s *Server) handleBundle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"bundle": b})
+}
+
+func (s *Server) handleCarrier(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusOK, []carrier.Kind{carrier.Direct, carrier.WSS, carrier.SixTo4, carrier.FourIn6})
+		return
+	}
+	var spec carrier.Spec
+	if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	out, err := carrier.RenderCommands(spec)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{
+		"commands": out,
+		"l2tp":     carrier.RenderL2TPPassThrough(spec.Name, "10.10.10.2"),
+	})
+}
+
+func (s *Server) handleBenchmark(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	var req struct {
+		Host    string `json:"host"`
+		Port    int    `json:"port"`
+		Samples int    `json:"samples"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Host == "" || req.Port <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "host and port are required"})
+		return
+	}
+	res := benchmark.RunTCP(req.Host, req.Port, req.Samples, 2*time.Second)
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		snap, err := backup.Export(s.store.Get(), "0.3.0")
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, snap)
+	case http.MethodPost:
+		var snap backup.Snapshot
+		if err := json.NewDecoder(r.Body).Decode(&snap); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		if err := backup.Verify(snap); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		if err := s.store.Update(func(c *config.Config) { *c = snap.Config }); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "restored"})
+	default:
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+	}
+}
+
+func (s *Server) handleClusterNodes(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, s.cluster.List())
+	case http.MethodPost:
+		var n cluster.Node
+		if err := json.NewDecoder(r.Body).Decode(&n); err != nil || n.ID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "node id is required"})
+			return
+		}
+		s.cluster.Upsert(n)
+		writeJSON(w, http.StatusCreated, n)
+	default:
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+	}
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
