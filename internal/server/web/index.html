@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>BridgeMesh — پنل تونل ایران ⇄ خارج</title>
+  <title>BridgeMesh v0.2.0 — پنل تونل ایران ⇄ خارج</title>
   <style>
     :root { --bg:#0b1020; --card:#131a2e; --border:#24304f; --text:#e6edf7; --muted:#8fa3bf; --accent:#3b82f6; --ok:#22c55e; --bad:#ef4444; }
     * { box-sizing:border-box; }
@@ -11,7 +11,7 @@
     header { display:flex; align-items:center; justify-content:space-between; padding:16px 24px; border-bottom:1px solid var(--border); background:#0f1526; }
     header h1 { margin:0; font-size:18px; }
     .badge { padding:4px 10px; border-radius:999px; font-size:12px; background:#1e293b; color:var(--muted); border:1px solid var(--border); }
-    main { max-width:1100px; margin:24px auto; padding:0 16px; display:grid; gap:16px; }
+    main { max-width:1180px; margin:24px auto; padding:0 16px; display:grid; gap:16px; }
     .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }
     .card h2 { margin:0 0 12px; font-size:15px; color:#cbd5e1; }
     table { width:100%; border-collapse:collapse; font-size:13px; }
@@ -19,21 +19,36 @@
     th { color:var(--muted); font-weight:500; }
     .ok { color:var(--ok); }
     .bad { color:var(--bad); }
-    button { background:var(--accent); color:#fff; border:none; border-radius:8px; padding:8px 14px; cursor:pointer; font-size:13px; }
+    button { background:var(--accent); color:#fff; border:none; border-radius:8px; padding:7px 12px; cursor:pointer; font-size:12px; }
     button.sec { background:#1e293b; border:1px solid var(--border); }
+    button.danger { background:#7f1d1d; }
+    input, select { background:#090d19; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:7px 10px; font-size:13px; }
     pre { background:#090d19; border:1px solid var(--border); padding:12px; border-radius:8px; overflow:auto; direction:ltr; text-align:left; font-size:12px; }
     .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
   </style>
 </head>
 <body>
   <header>
-    <h1>BridgeMesh</h1>
+    <h1>BridgeMesh v0.2.0</h1>
     <div class="row">
       <span id="roleBadge" class="badge">...</span>
-      <button class="sec" onclick="runProbe()">تست سلامت و انتخاب مسیر</button>
+      <button class="sec" onclick="runProbe()">تست سلامت</button>
+      <button class="sec" onclick="doRollback()">Rollback</button>
+      <button class="sec" onclick="showSysctl()">Sysctl / BBR</button>
     </div>
   </header>
   <main>
+    <div class="card">
+      <h2>افزودن تونل جدید</h2>
+      <div class="row">
+        <input id="tName" placeholder="نام تونل" />
+        <select id="tDriver"></select>
+        <input id="tTransport" placeholder="ترنسپورت (مثل tcpmux)" value="tcpmux" />
+        <input id="tRemote" placeholder="آی‌پی سرور ایران/مقصد" value="127.0.0.1" />
+        <input id="tPort" type="number" placeholder="پورت" value="3080" style="width:90px" />
+        <button onclick="addTunnel()">افزودن</button>
+      </div>
+    </div>
     <div class="card">
       <h2>تونل‌ها</h2>
       <table>
@@ -44,33 +59,34 @@
       </table>
     </div>
     <div class="card">
-      <h2>باندل جفت‌سازی یک‌خطی (Pairing Bundle)</h2>
+      <h2>باندل جفت‌سازی یک‌خطی (bm1_)</h2>
       <div class="row">
         <button onclick="genBundle()">تولید باندل bm1_</button>
-        <span id="bundleNote" class="badge">بدون قفل لایسنس • MIT</span>
+        <span class="badge">بدون قفل لایسنس • MIT</span>
       </div>
       <pre id="bundleOut">برای تولید توکن اتصال سرور ایران و خارج، دکمه بالا را بزنید.</pre>
     </div>
     <div class="card">
-      <h2>خروجی کانفیگ درایور</h2>
+      <h2>خروجی کانفیگ / Systemd / Sysctl</h2>
       <pre id="cfgOut">یک تونل را انتخاب کنید.</pre>
     </div>
     <div class="card">
       <h2>اوت‌باندها / مالتی‌ریجن</h2>
       <table>
-        <thead>
-          <tr><th>نام</th><th>نوع</th><th>منطقه</th><th>وضعیت</th></tr>
-        </thead>
+        <thead><tr><th>نام</th><th>نوع</th><th>منطقه</th><th>وضعیت</th></tr></thead>
         <tbody id="outboundsBody"></tbody>
       </table>
     </div>
   </main>
   <script>
     async function load() {
-      const s = await fetch('/api/status').then(r => r.json());
+      const [s, drivers] = await Promise.all([
+        fetch('/api/status').then(r => r.json()),
+        fetch('/api/drivers').then(r => r.json())
+      ]);
       document.getElementById('roleBadge').textContent = `${s.node_name} (${s.role})`;
-      const tb = document.getElementById('tunnelsBody');
-      tb.innerHTML = (s.tunnels || []).map(t => `
+      document.getElementById('tDriver').innerHTML = drivers.map(d => `<option value="${d.id}">${d.name} (${d.category})</option>`).join('');
+      document.getElementById('tunnelsBody').innerHTML = (s.tunnels || []).map(t => `
         <tr>
           <td>${t.name}</td>
           <td>${t.driver}</td>
@@ -79,21 +95,43 @@
           <td>${t.control_port}</td>
           <td class="${t.healthy ? 'ok' : 'bad'}">${t.healthy ? 'سالم' : 'نامشخص/قطع'}</td>
           <td>${t.last_latency_ms ? t.last_latency_ms + ' ms' : '-'}</td>
-          <td><button class="sec" onclick="showCfg('${t.id}')">کانفیگ</button></td>
+          <td class="row">
+            <button class="sec" onclick="showCfg('${t.id}')">کانفیگ</button>
+            <button class="sec" onclick="showUnit('${t.id}')">Systemd</button>
+            <button class="danger" onclick="delTunnel('${t.id}')">حذف</button>
+          </td>
         </tr>`).join('');
-      const ob = document.getElementById('outboundsBody');
-      ob.innerHTML = (s.outbounds || []).map(o => `
+      document.getElementById('outboundsBody').innerHTML = (s.outbounds || []).map(o => `
         <tr>
-          <td>${o.name}</td>
-          <td>${o.kind}</td>
-          <td>${o.region}</td>
+          <td>${o.name}</td><td>${o.kind}</td><td>${o.region}</td>
           <td class="${o.enabled ? 'ok' : 'bad'}">${o.enabled ? 'فعال' : 'غیرفعال'}</td>
         </tr>`).join('');
+    }
+    async function addTunnel() {
+      const body = {
+        name: document.getElementById('tName').value || 'Tunnel',
+        driver: document.getElementById('tDriver').value,
+        transport: document.getElementById('tTransport').value,
+        remote_addr: document.getElementById('tRemote').value,
+        control_port: parseInt(document.getElementById('tPort').value, 10) || 3080,
+        forward_ports: ['443=443']
+      };
+      await fetch('/api/tunnels', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      await load();
+    }
+    async function delTunnel(id) {
+      await fetch('/api/tunnels/' + encodeURIComponent(id), { method: 'DELETE' });
+      await load();
     }
     async function runProbe() {
       const r = await fetch('/api/probe', { method: 'POST' }).then(x => x.json());
       await load();
-      alert('تست سلامت انجام شد. تونل فعال: ' + (r.active_tunnel_id || '-'));
+      alert('تست انجام شد. تونل فعال: ' + (r.active_id || '-'));
+    }
+    async function doRollback() {
+      const r = await fetch('/api/watchdog/rollback', { method: 'POST' }).then(x => x.json());
+      alert(r.active_tunnel_id ? ('برگشت به: ' + r.active_tunnel_id) : (r.error || 'خطا'));
+      await load();
     }
     async function genBundle() {
       const r = await fetch('/api/bundle', { method: 'POST' }).then(x => x.json());
@@ -102,6 +140,14 @@
     async function showCfg(id) {
       const r = await fetch('/api/tunnels/' + encodeURIComponent(id) + '/config').then(x => x.json());
       document.getElementById('cfgOut').textContent = r.config || r.error;
+    }
+    async function showUnit(id) {
+      const r = await fetch('/api/tunnels/' + encodeURIComponent(id) + '/systemd').then(x => x.json());
+      document.getElementById('cfgOut').textContent = r.unit || r.error;
+    }
+    async function showSysctl() {
+      const r = await fetch('/api/sysctl').then(x => x.json());
+      document.getElementById('cfgOut').textContent = r.sysctl || r.error;
     }
     load();
   </script>
