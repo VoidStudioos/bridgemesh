@@ -8,20 +8,25 @@ import (
 	"time"
 )
 
-// Role defines whether this node acts as the Iran hub or a foreign spoke.
+// Role defines whether this node acts as the Iran Entry (hub) or Kharej Exit (spoke).
 type Role string
 
 const (
-	RoleHub   Role = "hub"
-	RoleSpoke Role = "spoke"
+	RoleHub   Role = "hub"   // Iran Entry server
+	RoleSpoke Role = "spoke" // Kharej Exit server
 )
 
-// Tunnel represents a configured tunnel instance managed by a driver.
+// Tunnel represents a configured tunnel instance (either live native engine or external core).
 type Tunnel struct {
 	ID            string            `json:"id"`
 	Name          string            `json:"name"`
-	Driver        string            `json:"driver"` // backhaul, rathole, nodepass, wattunnel, paqet
+	ModeID        string            `json:"mode_id,omitempty"`   // e.g. bm-rev-stealth, bp-rev-chameleon, wt-dir-udp-dns
+	Driver        string            `json:"driver"`              // bridgemesh, backpack, wattun, backhaul, rathole, nodepass, ...
+	Direction     string            `json:"direction,omitempty"` // reverse, direct, l3-direct, bonded, kernel
 	Transport     string            `json:"transport"`
+	Cover         string            `json:"cover,omitempty"`
+	NativeLive    bool              `json:"native_live"`
+	PoolSize      int               `json:"pool_size,omitempty"`
 	Enabled       bool              `json:"enabled"`
 	Priority      int               `json:"priority"`
 	RemoteAddr    string            `json:"remote_addr"`
@@ -30,6 +35,9 @@ type Tunnel struct {
 	Token         string            `json:"token"`
 	Extra         map[string]string `json:"extra,omitempty"`
 	LastLatencyMs int64             `json:"last_latency_ms"`
+	DownloadMbps  float64           `json:"download_mbps,omitempty"`
+	UploadMbps    float64           `json:"upload_mbps,omitempty"`
+	Stability     int               `json:"stability,omitempty"`
 	Healthy       bool              `json:"healthy"`
 	UpdatedAt     time.Time         `json:"updated_at"`
 }
@@ -38,7 +46,7 @@ type Tunnel struct {
 type OutboundProfile struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
-	Kind    string `json:"kind"` // psiroute, regionhop, vps-psiphon, direct
+	Kind    string `json:"kind"` // psiroute, regionhop, vps-psiphon, xpsiphon, direct
 	Region  string `json:"region"`
 	Addr    string `json:"addr"`
 	Enabled bool   `json:"enabled"`
@@ -50,6 +58,8 @@ type Config struct {
 	Role           Role              `json:"role"`
 	ListenAddr     string            `json:"listen_addr"`
 	PublicAddr     string            `json:"public_addr"`
+	PeerAddr       string            `json:"peer_addr,omitempty"`  // e.g. 176.117.107.180:7788
+	PeerToken      string            `json:"peer_token,omitempty"` // shared peer auth secret
 	ActiveTunnelID string            `json:"active_tunnel_id"`
 	AutoFailover   bool              `json:"auto_failover"`
 	Tunnels        []Tunnel          `json:"tunnels"`
@@ -63,34 +73,19 @@ type Store struct {
 	cfg  Config
 }
 
-// DefaultConfig returns a sensible starter configuration.
+// DefaultConfig returns a clean starter configuration without fake broken placeholder tunnels.
 func DefaultConfig() Config {
 	return Config{
-		NodeName:     "node-1",
+		NodeName:     "bridgemesh-node",
 		Role:         RoleHub,
 		ListenAddr:   ":7788",
 		PublicAddr:   "127.0.0.1",
 		AutoFailover: true,
-		Tunnels: []Tunnel{
-			{
-				ID:           "bh-main",
-				Name:         "Backhaul Main (TCP Mux)",
-				Driver:       "backhaul",
-				Transport:    "tcpmux",
-				Enabled:      true,
-				Priority:     1,
-				RemoteAddr:   "127.0.0.1",
-				ControlPort:  3080,
-				ForwardPorts: []string{"443=443", "8443=8443"},
-				Token:        "change-me",
-				Extra:        map[string]string{"mux_con": "2", "skip_optz": "true"},
-				UpdatedAt:    time.Now(),
-			},
-		},
+		Tunnels:      []Tunnel{},
 		Outbounds: []OutboundProfile{
 			{
 				ID:      "out-direct",
-				Name:    "Direct Internet",
+				Name:    "Direct Exit",
 				Kind:    "direct",
 				Region:  "NL",
 				Enabled: true,
@@ -115,11 +110,14 @@ func Load(path string) (*Store, error) {
 	return s, nil
 }
 
-// Get returns a copy of the current configuration.
+// Get returns a deep-enough copy of the current configuration.
 func (s *Store) Get() Config {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.cfg
+	c := s.cfg
+	c.Tunnels = append([]Tunnel(nil), s.cfg.Tunnels...)
+	c.Outbounds = append([]OutboundProfile(nil), s.cfg.Outbounds...)
+	return c
 }
 
 // Update atomically modifies the configuration and saves it to disk.

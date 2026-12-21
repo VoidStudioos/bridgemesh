@@ -13,6 +13,11 @@ func TestWatchdogRunOnceAndHistory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load store: %v", err)
 	}
+	_ = store.Update(func(c *config.Config) {
+		c.Tunnels = append(c.Tunnels, config.Tunnel{
+			ID: "t1", Name: "Test", Driver: "backhaul", Enabled: true, RemoteAddr: "127.0.0.1", ControlPort: 1,
+		})
+	})
 	w := New(store, time.Minute, 100*time.Millisecond)
 	s := w.RunOnce()
 	if len(s.Results) == 0 {

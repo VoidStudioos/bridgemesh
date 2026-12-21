@@ -16,7 +16,7 @@ import (
 	"github.com/VoidStudioos/bridgemesh/internal/watchdog"
 )
 
-const version = "0.4.0"
+const version = "1.0.0"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -67,6 +67,7 @@ func cmdServe(args []string) {
 	go wd.Start(ctx)
 
 	srv := server.NewWithOptions(store, *secret, *authToken, wd)
+	srv.AutoStartEnabledNative()
 	log.Printf("BridgeMesh v%s listening on %s (watchdog every %s)", version, listen, *interval)
 	httpSrv := &http.Server{
 		Addr:         listen,

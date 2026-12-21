@@ -3,490 +3,539 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>BridgeMesh — پنل مدیریت تونل</title>
+  <title>BridgeMesh v1.0 — پنل تانل ایران ⇄ خارج</title>
   <style>
     :root {
-      --bg: #08080a;
-      --bg-elev: #0f0f12;
-      --card: #141418;
-      --card-hover: #1a1a20;
-      --border: #2a2a32;
-      --border-strong: #444450;
-      --text: #f5f5f7;
-      --silver: #c7c7d1;
-      --muted: #8b8b96;
+      --bg: #070709;
+      --surface: #0e0e12;
+      --card: #131318;
+      --card-2: #191920;
+      --border: #26262e;
+      --border-hi: #3f3f4a;
+      --text: #f4f4f6;
+      --silver: #c4c4cf;
+      --muted: #848490;
       --white: #ffffff;
-      --ok: #d4d4d8;
-      --ok-dot: #f4f4f5;
+      --ok: #e4e4e7;
       --bad: #71717a;
-      --shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      --shadow: 0 12px 32px rgba(0,0,0,0.5);
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
       font-family: "Segoe UI", system-ui, -apple-system, Tahoma, sans-serif;
       background:
-        radial-gradient(1200px 600px at 85% -10%, rgba(255,255,255,0.06), transparent 60%),
-        radial-gradient(900px 500px at 10% 0%, rgba(199,199,209,0.05), transparent 55%),
+        radial-gradient(1000px 420px at 88% -8%, rgba(255,255,255,0.06), transparent 60%),
+        radial-gradient(800px 380px at 8% -4%, rgba(196,196,207,0.04), transparent 55%),
         var(--bg);
       color: var(--text);
       min-height: 100vh;
     }
-    header {
-      position: sticky;
-      top: 0;
-      z-index: 20;
-      backdrop-filter: blur(12px);
-      background: rgba(10, 10, 12, 0.85);
+    /* Top live telemetry strip */
+    .strip {
+      position: sticky; top: 0; z-index: 30;
+      backdrop-filter: blur(14px);
+      background: rgba(9, 9, 11, 0.88);
       border-bottom: 1px solid var(--border);
-      padding: 14px 24px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
+      padding: 10px 20px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
     }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
+    .brand { display: flex; align-items: center; gap: 10px; }
     .logo {
-      width: 34px;
-      height: 34px;
-      border-radius: 10px;
-      background: linear-gradient(135deg, #ffffff 0%, #9ca3af 55%, #27272a 100%);
-      color: #09090b;
-      display: grid;
-      place-items: center;
-      font-weight: 800;
-      font-size: 14px;
-      box-shadow: 0 0 0 1px rgba(255,255,255,0.2);
+      width: 32px; height: 32px; border-radius: 9px;
+      background: linear-gradient(145deg, #fff 0%, #a1a1aa 55%, #27272a 100%);
+      color: #09090b; font-weight: 900; font-size: 13px;
+      display: grid; place-items: center;
     }
-    header h1 {
-      margin: 0;
-      font-size: 17px;
-      font-weight: 700;
-      letter-spacing: 0.3px;
-      color: var(--white);
-    }
-    header .sub {
-      font-size: 11px;
-      color: var(--muted);
-    }
-    .badge {
-      padding: 5px 12px;
-      border-radius: 999px;
-      font-size: 12px;
-      background: #18181b;
-      color: var(--silver);
+    .brand h1 { margin: 0; font-size: 15px; font-weight: 700; color: var(--white); }
+    .brand .sub { font-size: 11px; color: var(--muted); }
+    .metrics { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .pill {
+      padding: 4px 10px; border-radius: 999px; font-size: 11px;
+      background: var(--card-2); color: var(--silver);
       border: 1px solid var(--border);
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
+      display: inline-flex; align-items: center; gap: 6px;
     }
-    .dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--silver);
-      display: inline-block;
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--bad); }
+    .dot.ok { background: #fff; box-shadow: 0 0 8px rgba(255,255,255,0.75); }
+
+    /* Dock navigation */
+    .dock {
+      max-width: 1260px; margin: 16px auto 0; padding: 0 18px;
+      display: flex; gap: 8px; flex-wrap: wrap;
     }
-    .dot.ok { background: #ffffff; box-shadow: 0 0 8px rgba(255,255,255,0.65); }
-    .dot.bad { background: #52525b; }
-    main {
-      max-width: 1240px;
-      margin: 24px auto 48px;
-      padding: 0 18px;
-      display: grid;
-      gap: 16px;
+    .tab {
+      background: var(--card); color: var(--silver);
+      border: 1px solid var(--border); border-radius: 10px;
+      padding: 8px 16px; font-size: 13px; font-weight: 500; cursor: pointer;
     }
-    .kpis {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-      gap: 12px;
+    .tab:hover { border-color: var(--border-hi); color: var(--white); }
+    .tab.active {
+      background: linear-gradient(180deg, #ffffff 0%, #d4d4d8 100%);
+      color: #09090b; border-color: #e4e4e7; font-weight: 700;
     }
+
+    main { max-width: 1260px; margin: 16px auto 48px; padding: 0 18px; }
+    .page { display: none; gap: 16px; }
+    .page.active { display: grid; }
+
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
     .kpi {
       background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.01));
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 14px 16px;
+      border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px;
       box-shadow: var(--shadow);
     }
-    .kpi .label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
-    .kpi .value { font-size: 22px; font-weight: 700; color: var(--white); }
+    .kpi .label { font-size: 11px; color: var(--muted); margin-bottom: 6px; }
+    .kpi .val { font-size: 22px; font-weight: 700; color: var(--white); }
+
     .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 18px;
-      box-shadow: var(--shadow);
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 16px; padding: 18px; box-shadow: var(--shadow);
     }
     .card h2 {
-      margin: 0 0 14px;
-      font-size: 14px;
-      font-weight: 600;
-      color: var(--silver);
-      letter-spacing: 0.2px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-      gap: 16px;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 13px;
-    }
-    th, td {
-      text-align: right;
-      padding: 10px 8px;
-      border-bottom: 1px solid var(--border);
-    }
-    th {
-      color: var(--muted);
-      font-weight: 500;
-      font-size: 12px;
-      background: rgba(255,255,255,0.015);
-    }
-    tr:hover td { background: rgba(255,255,255,0.02); }
-    .status-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 3px 10px;
-      border-radius: 999px;
-      font-size: 11px;
-      border: 1px solid var(--border);
-      background: #18181b;
-    }
-    .status-pill.ok { color: #ffffff; border-color: #71717a; }
-    .status-pill.bad { color: #a1a1aa; border-color: #27272a; }
-    button {
-      background: linear-gradient(180deg, #ffffff 0%, #d4d4d8 100%);
-      color: #09090b;
-      border: 1px solid #e4e4e7;
-      border-radius: 9px;
-      padding: 8px 14px;
-      cursor: pointer;
-      font-size: 12px;
-      font-weight: 600;
-      transition: transform 0.12s ease, opacity 0.12s ease;
-    }
-    button:hover { opacity: 0.92; transform: translateY(-1px); }
-    button.sec {
-      background: #1b1b21;
-      color: var(--silver);
-      border: 1px solid var(--border-strong);
-      font-weight: 500;
-    }
-    button.sec:hover { color: var(--white); border-color: #71717a; }
-    button.danger {
-      background: #18181b;
-      color: #d4d4d8;
-      border: 1px solid #3f3f46;
-    }
-    button.danger:hover {
-      background: #27272a;
-      color: #ffffff;
-    }
-    input, select {
-      background: #0c0c0f;
-      color: var(--white);
-      border: 1px solid var(--border);
-      border-radius: 9px;
-      padding: 8px 11px;
-      font-size: 13px;
-      outline: none;
-    }
-    input:focus, select:focus { border-color: #a1a1aa; }
-    pre {
-      background: #09090b;
-      color: #e4e4e7;
-      border: 1px solid var(--border);
-      padding: 14px;
-      border-radius: 12px;
-      overflow: auto;
-      direction: ltr;
-      text-align: left;
-      font-size: 12px;
-      line-height: 1.6;
-      max-height: 360px;
-      margin: 10px 0 0;
+      margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--silver);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
     }
     .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    input, select {
+      background: #0a0a0d; color: var(--white);
+      border: 1px solid var(--border); border-radius: 9px;
+      padding: 8px 11px; font-size: 13px; outline: none;
+    }
+    input:focus, select:focus { border-color: #a1a1aa; }
+    button {
+      background: linear-gradient(180deg, #fff 0%, #d4d4d8 100%);
+      color: #09090b; border: 1px solid #e4e4e7; border-radius: 9px;
+      padding: 8px 14px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    button.sec { background: var(--card-2); color: var(--silver); border: 1px solid var(--border-hi); font-weight: 500; }
+    button.sec:hover { color: #fff; }
+    button.danger { background: #18181b; color: #d4d4d8; border: 1px solid #3f3f46; }
+    button.danger:hover { background: #27272a; color: #fff; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: right; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 11px; font-weight: 500; background: rgba(255,255,255,0.015); }
+    tr:hover td { background: rgba(255,255,255,0.02); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+    .grade {
+      display: inline-block; min-width: 34px; text-align: center;
+      padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 11px;
+      border: 1px solid var(--border-hi); background: #18181b; color: #f4f4f6;
+    }
+    .grade.FAIL { color: #71717a; border-color: #27272a; }
+    .grade.S, .grade.A { background: #fff; color: #09090b; border-color: #fff; }
+
+    .bar-wrap { width: 100%; height: 6px; background: #18181b; border-radius: 999px; overflow: hidden; margin-top: 8px; }
+    .bar { height: 100%; background: linear-gradient(90deg, #71717a, #ffffff); width: 0%; transition: width 0.3s ease; }
+
+    pre {
+      background: #09090b; color: #e4e4e7; border: 1px solid var(--border);
+      padding: 14px; border-radius: 12px; overflow: auto;
+      direction: ltr; text-align: left; font-size: 12px; line-height: 1.55; max-height: 380px; margin: 10px 0 0;
+    }
+    .grid-modes { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+    .mode-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .mode-card:hover { border-color: var(--border-hi); }
+    .mode-title { font-size: 13px; font-weight: 700; color: #fff; }
+    .mode-desc { font-size: 12px; color: var(--muted); line-height: 1.5; flex: 1; }
   </style>
 </head>
 <body>
-  <header>
+  <div class="strip">
     <div class="brand">
       <div class="logo">BM</div>
       <div>
-        <h1>BridgeMesh</h1>
-        <div class="sub">v0.4.0 • Control Plane • MIT</div>
+        <h1>BridgeMesh v1.0</h1>
+        <div class="sub" id="hostInfo">در حال اتصال...</div>
       </div>
     </div>
-    <div class="row">
-      <span id="roleBadge" class="badge"><span class="dot ok"></span>...</span>
-      <button class="sec" onclick="runProbe()">تست سلامت</button>
-      <button class="sec" onclick="doRollback()">Rollback</button>
-      <button class="sec" onclick="showSysctl()">Sysctl / BBR</button>
-      <button class="sec" onclick="exportBackup()">خروجی بکاپ</button>
+    <div class="metrics">
+      <span class="pill" id="mRole"><span class="dot ok"></span>...</span>
+      <span class="pill mono" id="mMem">RAM: -</span>
+      <span class="pill mono" id="mNet">↓ - / ↑ - Mbps</span>
+      <span class="pill mono" id="mBBR">BBR: -</span>
     </div>
-  </header>
+  </div>
+
+  <nav class="dock">
+    <button class="tab active" data-page="overview" onclick="go('overview')">داشبورد</button>
+    <button class="tab" data-page="scan" onclick="go('scan')">اسکن و بنچمارک (Reverse / Direct)</button>
+    <button class="tab" data-page="modes" onclick="go('modes')">کاتالوگ ۴۸ حالت تانل</button>
+    <button class="tab" data-page="tunnels" onclick="go('tunnels')">تونل‌های فعال</button>
+    <button class="tab" data-page="manage" onclick="go('manage')">مدیریت و تنظیمات</button>
+  </nav>
 
   <main>
-    <section class="kpis">
-      <div class="kpi"><div class="label">تعداد تونل‌ها</div><div id="kpiTunnels" class="value">0</div></div>
-      <div class="kpi"><div class="label">تونل‌های سالم</div><div id="kpiHealthy" class="value">0</div></div>
-      <div class="kpi"><div class="label">درایورهای فعال</div><div id="kpiDrivers" class="value">15</div></div>
-      <div class="kpi"><div class="label">نودهای کلاستر</div><div id="kpiNodes" class="value">0</div></div>
-    </section>
-
-    <div class="card">
-      <h2>افزودن تونل جدید</h2>
-      <div class="row">
-        <input id="tName" placeholder="نام تونل" />
-        <select id="tDriver"></select>
-        <input id="tTransport" placeholder="ترنسپورت" value="tcpmux" />
-        <input id="tRemote" placeholder="آی‌پی مقصد" value="213.176.79.139" />
-        <input id="tPort" type="number" placeholder="پورت" value="3080" style="width:95px" />
-        <button onclick="addTunnel()">افزودن تونل</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>تونل‌ها <span class="badge">Auto-Failover</span></h2>
-      <div style="overflow-x:auto">
-        <table>
-          <thead>
-            <tr><th>نام</th><th>موتور</th><th>ترنسپورت</th><th>آدرس</th><th>پورت</th><th>وضعیت</th><th>پینگ</th><th>عملیات</th></tr>
-          </thead>
-          <tbody id="tunnelsBody"></tbody>
-        </table>
-      </div>
-    </div>
-
-    <div class="grid-2">
-      <div class="card">
-        <h2>حامل‌های GRE و عبور L2TP/IPsec</h2>
-        <div class="row">
-          <select id="cKind">
-            <option value="direct">Direct GRE (47)</option>
-            <option value="wss">WSS</option>
-            <option value="6to4">6to4 (41)</option>
-            <option value="4in6">4in6</option>
-          </select>
-          <input id="cLocal" placeholder="IP محلی" value="176.117.107.180" />
-          <input id="cRemote" placeholder="IP مقابل" value="213.176.79.139" />
-          <input id="cInner" placeholder="IP داخلی" value="10.10.10.1/30" style="width:130px" />
-          <button onclick="genCarrier()">تولید دستورات</button>
-        </div>
+    <!-- 1. OVERVIEW -->
+    <section id="page-overview" class="page active">
+      <div class="kpis">
+        <div class="kpi"><div class="label">کل حالت‌های تانل</div><div class="val" id="kModes">48</div></div>
+        <div class="kpi"><div class="label">تونل‌های ساخته‌شده</div><div class="val" id="kTunnels">0</div></div>
+        <div class="kpi"><div class="label">سرویس‌های کشف‌شده روی سرور</div><div class="val" id="kDisc">0</div></div>
+        <div class="kpi"><div class="label">بهترین حالت در آخرین تست</div><div class="val" id="kBest" style="font-size:14px">-</div></div>
       </div>
 
       <div class="card">
-        <h2>بنچمارک TCP</h2>
-        <div class="row">
-          <input id="bHost" placeholder="Host/IP" value="213.176.79.139" />
-          <input id="bPort" type="number" placeholder="Port" value="3080" style="width:95px" />
-          <input id="bSamples" type="number" placeholder="Samples" value="5" style="width:85px" />
-          <button onclick="runBench()">تست تکی</button>
-          <button class="sec" onclick="runBenchAll()">بنچمارک همه (به ترتیب اولویت)</button>
-        </div>
-        <div id="benchTableWrap" style="margin-top:12px; display:none; overflow-x:auto">
+        <h2>سرویس‌ها و تانل‌های موجود روی سرور (فقط‌خواندنی • بدون هیچ تغییری)</h2>
+        <div style="overflow-x:auto">
           <table>
-            <thead>
-              <tr><th>نام</th><th>موتور</th><th>پینگ میانگین</th><th>جیتر</th><th>پکت‌لاس</th><th>پایداری</th></tr>
-            </thead>
-            <tbody id="benchBody"></tbody>
+            <thead><tr><th>نوع</th><th>موتور</th><th>نام</th><th>جزئیات</th><th>وضعیت</th></tr></thead>
+            <tbody id="discBody"><tr><td colspan="5">در حال بررسی...</td></tr></tbody>
           </table>
         </div>
       </div>
-    </div>
+    </section>
 
-    <div class="card">
-      <h2>باندل جفت‌سازی یک‌خطی (bm1_)</h2>
-      <div class="row">
-        <button onclick="genBundle()">تولید باندل bm1_</button>
-        <span class="badge">HMAC-SHA256 • متن‌باز</span>
-      </div>
-      <pre id="bundleOut" class="mono">برای تولید توکن اتصال سرور ایران و خارج، دکمه بالا را بزنید.</pre>
-    </div>
-
-    <div class="card">
-      <h2>خروجی کانفیگ / Systemd / Sysctl / Carrier / Benchmark / Backup</h2>
-      <pre id="cfgOut" class="mono">یک عملیات یا تونل را انتخاب کنید.</pre>
-    </div>
-
-    <div class="grid-2">
+    <!-- 2. ROUTE SCAN & LIVE SPEED BENCHMARK -->
+    <section id="page-scan" class="page">
       <div class="card">
-        <h2>کلاستر (نودها)</h2>
-        <div class="row" style="margin-bottom:10px">
-          <input id="nId" placeholder="ID نود" style="width:110px" />
-          <input id="nName" placeholder="نام نود" style="width:130px" />
-          <select id="nRole"><option value="hub">hub</option><option value="spoke">spoke</option></select>
-          <input id="nAddr" placeholder="IP نود" style="width:140px" />
-          <button onclick="addNode()">افزودن</button>
+        <h2>تست واقعی دانلود / آپلود / پینگ / جیتر / DPI بین ایران و هلند (IPv4 و IPv6)</h2>
+        <div class="row">
+          <input id="scPeer" placeholder="آدرس پنل سرور مقابل (IPv4 یا [IPv6]:7788)" style="min-width:250px" dir="ltr" />
+          <input id="scLocal" placeholder="آی‌پی عمومی این سرور (برای Reverse)" style="min-width:210px" dir="ltr" />
+          <select id="scDir">
+            <option value="all">همه (Reverse + Direct به ترتیب اولویت)</option>
+            <option value="reverse">فقط Reverse (خارج ← ایران)</option>
+            <option value="direct">فقط Direct (ایران ← خارج)</option>
+          </select>
+          <select id="scSize">
+            <option value="524288">512 KB (سریع)</option>
+            <option value="1048576" selected>1 MB (استاندارد)</option>
+            <option value="2097152">2 MB (دقیق)</option>
+          </select>
+          <button onclick="startScan()">شروع اسکن و بنچمارک</button>
+          <button class="danger" onclick="stopScan()">توقف</button>
         </div>
-        <table>
-          <thead><tr><th>ID</th><th>نام</th><th>نقش</th><th>آدرس</th></tr></thead>
-          <tbody id="nodesBody"></tbody>
-        </table>
+        <div id="scProgress" style="margin-top:12px; font-size:12px; color:var(--silver)">آماده برای اجرا.</div>
+        <div class="bar-wrap"><div id="scBar" class="bar"></div></div>
       </div>
 
       <div class="card">
-        <h2>اوت‌باندها / مالتی‌ریجن</h2>
-        <table>
-          <thead><tr><th>نام</th><th>نوع</th><th>منطقه</th><th>وضعیت</th></tr></thead>
-          <tbody id="outboundsBody"></tbody>
-        </table>
+        <h2>نتایج بنچمارک (رتبه‌بندی بر اساس پایداری + سرعت + پینگ)</h2>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>رتبه</th><th>اولویت</th><th>حالت تانل</th><th>جهت</th><th>پوشش</th>
+                <th>دانلود</th><th>آپلود</th><th>پینگ</th><th>جیتر</th><th>لاس</th><th>پایداری</th><th>درجه</th><th>عملیات</th>
+              </tr>
+            </thead>
+            <tbody id="scBody"><tr><td colspan="13">هنوز تستی اجرا نشده است.</td></tr></tbody>
+          </table>
+        </div>
       </div>
-    </div>
+    </section>
+
+    <!-- 3. FULL 48-MODE CATALOG -->
+    <section id="page-modes" class="page">
+      <div class="card">
+        <h2>فیلتر کاتالوگ (BackPack v2.1 + WatTunnel v4.6 + Hashem + Native)</h2>
+        <div class="row">
+          <select id="fDir" onchange="renderModes()">
+            <option value="all">همه‌ی جهت‌ها</option>
+            <option value="reverse">Reverse (معکوس)</option>
+            <option value="direct">Direct (مستقیم)</option>
+            <option value="l3-direct">L3 Direct (GRE+Noise)</option>
+            <option value="bonded">Bonded (Direct+Reverse)</option>
+            <option value="kernel">Kernel (GRE/FOU/xGRE)</option>
+          </select>
+          <select id="fEng" onchange="renderModes()">
+            <option value="all">همه‌ی موتورها</option>
+            <option value="bridgemesh">BridgeMesh Native (قابل اجرا)</option>
+            <option value="backpack">BackPack v2.1</option>
+            <option value="wattun">WatTunnel v4.6</option>
+            <option value="backhaul">Backhaul</option>
+            <option value="waterwall">WaterWall</option>
+            <option value="nodepass">NodePass</option>
+            <option value="rathole">Rathole</option>
+            <option value="paqet">Paqet / Raket</option>
+            <option value="kernel">Kernel GRE/L2TP</option>
+          </select>
+        </div>
+      </div>
+      <div id="modesGrid" class="grid-modes"></div>
+    </section>
+
+    <!-- 4. ACTIVE TUNNELS -->
+    <section id="page-tunnels" class="page">
+      <div class="card">
+        <h2>ساخت و اجرای مستقیم تونل واقعی</h2>
+        <div class="row">
+          <input id="tName" placeholder="نام تونل" />
+          <select id="tMode"></select>
+          <input id="tRemote" placeholder="IP سرور مقابل" value="176.117.107.180" dir="ltr" />
+          <input id="tPort" type="number" value="3080" style="width:95px" placeholder="پورت" />
+          <input id="tFwd" value="443=443" style="width:140px" placeholder="پورت‌ها" dir="ltr" />
+          <button onclick="addTunnel()">ایجاد و اجرا</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>تونل‌های ثبت‌شده</h2>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr><th>نام</th><th>موتور / جهت</th><th>آدرس</th><th>پورت</th><th>وضعیت موتور</th><th>ترافیک</th><th>عملیات</th></tr>
+            </thead>
+            <tbody id="tunnelsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. MANAGE & SETTINGS -->
+    <section id="page-manage" class="page">
+      <div class="card">
+        <h2>تنظیمات این نود (ایران = hub / هلند = spoke)</h2>
+        <div class="row">
+          <input id="cfgName" placeholder="نام نود" />
+          <select id="cfgRole">
+            <option value="hub">hub (سرور ایران / ورودی)</option>
+            <option value="spoke">spoke (سرور خارج / خروجی)</option>
+          </select>
+          <input id="cfgPublic" placeholder="IP عمومی این سرور (IPv4 یا IPv6)" dir="ltr" />
+          <input id="cfgPeer" placeholder="آدرس پنل سرور مقابل" dir="ltr" />
+          <button onclick="saveSettings()">ذخیره تنظیمات</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>ابزارها</h2>
+        <div class="row">
+          <button class="sec" onclick="showSysctl()">پروفایل Sysctl / BBR</button>
+          <button class="sec" onclick="exportBackup()">خروجی بکاپ SHA-256</button>
+          <button class="sec" onclick="genBundle()">تولید باندل bm1_</button>
+          <button class="sec" onclick="doRollback()">Rollback واچ‌داگ</button>
+        </div>
+        <pre id="outBox" class="mono">خروجی کانفیگ، دستورات و بکاپ اینجا نمایش داده می‌شود.</pre>
+      </div>
+    </section>
   </main>
 
   <script>
-    async function load() {
-      const [s, drivers, nodes] = await Promise.all([
-        fetch('/api/status').then(r => r.json()),
-        fetch('/api/drivers').then(r => r.json()),
-        fetch('/api/cluster/nodes').then(r => r.json())
-      ]);
-      const tunnels = s.tunnels || [];
-      document.getElementById('roleBadge').innerHTML = `<span class="dot ok"></span>${s.node_name} (${s.role})`;
-      document.getElementById('kpiTunnels').textContent = tunnels.length;
-      document.getElementById('kpiHealthy').textContent = tunnels.filter(t => t.healthy).length;
-      document.getElementById('kpiDrivers').textContent = (drivers || []).length;
-      document.getElementById('kpiNodes').textContent = (nodes || []).length;
+    let allModes = [];
+    let scanTimer = null;
 
-      document.getElementById('tDriver').innerHTML = drivers.map(d => `<option value="${d.id}">${d.name} (${d.category})</option>`).join('');
-      document.getElementById('tunnelsBody').innerHTML = tunnels.map(t => `
+    function go(page) {
+      document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.page === page));
+      document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + page));
+      location.hash = '#/' + page;
+    }
+
+    async function refreshTelemetry() {
+      try {
+        const t = await fetch('/api/telemetry').then(r => r.json());
+        document.getElementById('hostInfo').textContent = `${t.hostname} • ${t.os}/${t.arch} • ${t.cpus} vCPU`;
+        document.getElementById('mMem').textContent = `RAM: ${t.mem_used_mb || Math.round(t.process_ram_mb)}/${t.mem_total_mb || '-'} MB`;
+        document.getElementById('mNet').textContent = `↓ ${(t.net_rx_mbps || 0).toFixed(1)} / ↑ ${(t.net_tx_mbps || 0).toFixed(1)} Mbps`;
+        document.getElementById('mBBR').textContent = `BBR: ${t.bbr ? 'ON' : 'OFF'}`;
+      } catch {}
+    }
+
+    async function loadAll() {
+      const [st, modes, disc, scan] = await Promise.all([
+        fetch('/api/status').then(r => r.json()),
+        fetch('/api/modes').then(r => r.json()),
+        fetch('/api/discovery').then(r => r.json()),
+        fetch('/api/scan/status').then(r => r.json())
+      ]);
+      allModes = modes || [];
+      document.getElementById('mRole').innerHTML = `<span class="dot ok"></span>${st.node_name} (${st.role})`;
+      document.getElementById('kModes').textContent = allModes.length;
+      document.getElementById('kTunnels').textContent = (st.tunnels || []).length;
+      document.getElementById('kDisc').textContent = (disc || []).length;
+      document.getElementById('kBest').textContent = scan.best_mode_name || '-';
+
+      document.getElementById('cfgName').value = st.node_name || '';
+      document.getElementById('cfgRole').value = st.role || 'hub';
+      document.getElementById('cfgPublic').value = st.public_addr || '';
+      document.getElementById('cfgPeer').value = st.peer_addr || '';
+      if (!document.getElementById('scPeer').value && st.peer_addr) document.getElementById('scPeer').value = st.peer_addr;
+      if (!document.getElementById('scLocal').value && st.public_addr) document.getElementById('scLocal').value = st.public_addr;
+
+      document.getElementById('tMode').innerHTML = allModes.map(m =>
+        `<option value="${m.id}">[#${m.priority}] ${m.name}${m.native_runnable ? ' ★' : ''}</option>`
+      ).join('');
+
+      document.getElementById('discBody').innerHTML = (disc || []).length ? disc.map(d => `
         <tr>
+          <td>${d.kind}</td><td class="mono">${d.engine}</td><td>${d.name}</td>
+          <td class="mono" dir="ltr">${d.detail}</td>
+          <td><span class="pill"><span class="dot ${d.active ? 'ok' : ''}"></span>${d.active ? 'فعال' : 'غیرفعال'}</span></td>
+        </tr>`).join('') : '<tr><td colspan="5">موردی یافت نشد.</td></tr>';
+
+      document.getElementById('tunnelsBody').innerHTML = (st.tunnels || []).length ? st.tunnels.map(t => {
+        const ls = t.live_stats || {};
+        const mb = (((ls.bytes_rx || 0) + (ls.bytes_tx || 0)) / 1048576).toFixed(2);
+        return `<tr>
           <td>${t.name}</td>
-          <td class="mono">${t.driver}</td>
-          <td class="mono">${t.transport}</td>
+          <td class="mono">${t.driver} / ${t.direction || t.transport}</td>
           <td class="mono" dir="ltr">${t.remote_addr}</td>
           <td class="mono">${t.control_port}</td>
-          <td><span class="status-pill ${t.healthy ? 'ok' : 'bad'}"><span class="dot ${t.healthy ? 'ok' : 'bad'}"></span>${t.healthy ? 'سالم' : 'نامشخص/قطع'}</span></td>
-          <td class="mono">${t.last_latency_ms ? t.last_latency_ms + ' ms' : '-'}</td>
+          <td><span class="pill"><span class="dot ${ls.running ? 'ok' : ''}"></span>${ls.running ? 'در حال اجرا' : 'متوقف'}</span></td>
+          <td class="mono">${mb} MB</td>
           <td class="row">
+            <button class="sec" onclick="ctlTunnel('${t.id}','start')">شروع</button>
+            <button class="sec" onclick="ctlTunnel('${t.id}','stop')">توقف</button>
             <button class="sec" onclick="showCfg('${t.id}')">کانفیگ</button>
-            <button class="sec" onclick="showUnit('${t.id}')">Systemd</button>
             <button class="danger" onclick="delTunnel('${t.id}')">حذف</button>
           </td>
-        </tr>`).join('');
-      document.getElementById('nodesBody').innerHTML = (nodes || []).map(n => `
-        <tr><td class="mono">${n.id}</td><td>${n.name}</td><td>${n.role}</td><td class="mono" dir="ltr">${n.addr}</td></tr>`).join('');
-      document.getElementById('outboundsBody').innerHTML = (s.outbounds || []).map(o => `
+        </tr>`;
+      }).join('') : '<tr><td colspan="7">هنوز تونلی در BridgeMesh ساخته نشده است. از بخش کاتالوگ یا فرم بالا اضافه کنید.</td></tr>';
+
+      renderModes();
+      renderScan(scan);
+      if (scan.running && !scanTimer) scanTimer = setInterval(pollScan, 1500);
+    }
+
+    function renderModes() {
+      const fDir = document.getElementById('fDir').value;
+      const fEng = document.getElementById('fEng').value;
+      const list = allModes.filter(m =>
+        (fDir === 'all' || m.direction === fDir) &&
+        (fEng === 'all' || m.engine === fEng)
+      );
+      document.getElementById('modesGrid').innerHTML = list.map(m => `
+        <div class="mode-card">
+          <div class="row" style="justify-content:space-between">
+            <span class="pill mono">#${m.priority} • ${m.direction}</span>
+            <span class="pill">${m.native_runnable ? 'اجرای زنده ★' : m.engine}</span>
+          </div>
+          <div class="mode-title">${m.name}</div>
+          <div class="mode-desc">${m.summary_fa}</div>
+          <div class="row">
+            <button class="sec" onclick="showCfg('${m.id}')">مشاهده کانفیگ</button>
+            <button onclick="pickMode('${m.id}')">انتخاب</button>
+          </div>
+        </div>`).join('');
+    }
+
+    function pickMode(id) {
+      document.getElementById('tMode').value = id;
+      go('tunnels');
+    }
+
+    async function startScan() {
+      const body = {
+        peer_addr: document.getElementById('scPeer').value.trim(),
+        local_ip: document.getElementById('scLocal').value.trim(),
+        direction: document.getElementById('scDir').value,
+        payload_bytes: parseInt(document.getElementById('scSize').value, 10) || 1048576
+      };
+      const r = await fetch('/api/scan/start', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) }).then(x => x.json());
+      if (r.error) { alert(r.error); return; }
+      renderScan(r);
+      if (scanTimer) clearInterval(scanTimer);
+      scanTimer = setInterval(pollScan, 1500);
+    }
+
+    async function stopScan() {
+      const r = await fetch('/api/scan/stop', { method: 'POST' }).then(x => x.json());
+      if (scanTimer) { clearInterval(scanTimer); scanTimer = null; }
+      renderScan(r);
+    }
+
+    async function pollScan() {
+      const s = await fetch('/api/scan/status').then(r => r.json());
+      renderScan(s);
+      if (!s.running && scanTimer) { clearInterval(scanTimer); scanTimer = null; }
+    }
+
+    function renderScan(s) {
+      const total = s.total_modes || 0;
+      const idx = s.current_index || 0;
+      const pct = total > 0 ? Math.round((s.results || []).length / total * 100) : 0;
+      document.getElementById('scBar').style.width = pct + '%';
+      document.getElementById('scProgress').textContent = s.running
+        ? `در حال تست [${idx}/${total}]: ${s.current_mode_name || '...'}`
+        : (total > 0 ? `پایان تست (${(s.results || []).length}/${total}) — بهترین حالت: ${s.best_mode_name || '-'}` : 'آماده برای اجرا.');
+      document.getElementById('kBest').textContent = s.best_mode_name || '-';
+
+      const rows = [...(s.results || [])].sort((a,b) => (a.rank || 999) - (b.rank || 999));
+      document.getElementById('scBody').innerHTML = rows.length ? rows.map(r => `
         <tr>
-          <td>${o.name}</td><td class="mono">${o.kind}</td><td>${o.region}</td>
-          <td><span class="status-pill ${o.enabled ? 'ok' : 'bad'}"><span class="dot ${o.enabled ? 'ok' : 'bad'}"></span>${o.enabled ? 'فعال' : 'غیرفعال'}</span></td>
-        </tr>`).join('');
-    }
-    async function addTunnel() {
-      const body = {
-        name: document.getElementById('tName').value || 'Tunnel',
-        driver: document.getElementById('tDriver').value,
-        transport: document.getElementById('tTransport').value,
-        remote_addr: document.getElementById('tRemote').value,
-        control_port: parseInt(document.getElementById('tPort').value, 10) || 3080,
-        forward_ports: ['443=443']
-      };
-      await fetch('/api/tunnels', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
-      await load();
-    }
-    async function delTunnel(id) {
-      await fetch('/api/tunnels/' + encodeURIComponent(id), { method: 'DELETE' });
-      await load();
-    }
-    async function genCarrier() {
-      const body = {
-        name: 'bm-gre',
-        kind: document.getElementById('cKind').value,
-        local_ip: document.getElementById('cLocal').value,
-        remote_ip: document.getElementById('cRemote').value,
-        inner_ip: document.getElementById('cInner').value
-      };
-      const r = await fetch('/api/carriers', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) }).then(x => x.json());
-      document.getElementById('cfgOut').textContent = (r.commands || '') + '\n' + (r.l2tp || r.error || '');
-      document.getElementById('cfgOut').scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-    async function runBench() {
-      const body = {
-        host: document.getElementById('bHost').value,
-        port: parseInt(document.getElementById('bPort').value, 10) || 3080,
-        samples: parseInt(document.getElementById('bSamples').value, 10) || 5
-      };
-      const r = await fetch('/api/benchmark', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) }).then(x => x.json());
-      document.getElementById('cfgOut').textContent = JSON.stringify(r, null, 2);
-      document.getElementById('cfgOut').scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-    async function runBenchAll() {
-      const wrap = document.getElementById('benchTableWrap');
-      const body = document.getElementById('benchBody');
-      wrap.style.display = 'block';
-      body.innerHTML = '<tr><td colspan="6">در حال تست تونل‌ها به ترتیب اولویت...</td></tr>';
-      const rows = await fetch('/api/benchmark/all', { method: 'POST' }).then(x => x.json());
-      body.innerHTML = (rows || []).map(r => `
-        <tr>
-          <td>${r.name || r.tunnel_id}</td>
-          <td class="mono">${r.driver || '-'}</td>
+          <td class="mono">${r.rank || '-'}</td>
+          <td class="mono">#${r.priority}</td>
+          <td>${r.name}</td>
+          <td class="mono">${r.direction}</td>
+          <td class="mono">${r.cover}</td>
+          <td class="mono">${r.reachable ? r.download_mbps.toFixed(1) + ' Mbps' : '-'}</td>
+          <td class="mono">${r.reachable ? r.upload_mbps.toFixed(1) + ' Mbps' : '-'}</td>
           <td class="mono">${r.reachable ? r.avg_rtt_ms.toFixed(1) + ' ms' : '-'}</td>
           <td class="mono">${r.reachable ? r.jitter_ms.toFixed(1) + ' ms' : '-'}</td>
           <td class="mono">${r.packet_loss_pct.toFixed(0)}%</td>
-          <td><span class="status-pill ${r.reachable ? 'ok' : 'bad'}"><span class="dot ${r.reachable ? 'ok' : 'bad'}"></span>${r.stability_score} / 100</span></td>
-        </tr>`).join('');
+          <td class="mono">${r.stability_score}</td>
+          <td><span class="grade ${r.grade}">${r.grade}</span></td>
+          <td><button class="sec" onclick="pickMode('${r.mode_id}')">ساخت</button></td>
+        </tr>`).join('') : '<tr><td colspan="13">هنوز تستی اجرا نشده است.</td></tr>';
     }
-    async function addNode() {
+
+    async function addTunnel() {
       const body = {
-        id: document.getElementById('nId').value,
-        name: document.getElementById('nName').value,
-        role: document.getElementById('nRole').value,
-        addr: document.getElementById('nAddr').value,
-        online: true
+        name: document.getElementById('tName').value.trim(),
+        mode_id: document.getElementById('tMode').value,
+        remote_addr: document.getElementById('tRemote').value.trim(),
+        control_port: parseInt(document.getElementById('tPort').value, 10) || 3080,
+        forward_ports: document.getElementById('tFwd').value.split(',').map(s => s.trim()).filter(Boolean)
       };
-      await fetch('/api/cluster/nodes', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
-      await load();
+      await fetch('/api/tunnels', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      await loadAll();
     }
-    async function exportBackup() {
-      const r = await fetch('/api/backup').then(x => x.json());
-      document.getElementById('cfgOut').textContent = JSON.stringify(r, null, 2);
-      document.getElementById('cfgOut').scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+    async function ctlTunnel(id, act) {
+      const r = await fetch(`/api/tunnels/${encodeURIComponent(id)}/${act}`, { method: 'POST' }).then(x => x.json());
+      if (r.error) alert(r.error);
+      await loadAll();
     }
-    async function runProbe() {
-      const r = await fetch('/api/probe', { method: 'POST' }).then(x => x.json());
-      await load();
-      alert('تست انجام شد. تونل فعال: ' + (r.active_id || '-'));
+
+    async function delTunnel(id) {
+      await fetch('/api/tunnels/' + encodeURIComponent(id), { method: 'DELETE' });
+      await loadAll();
     }
-    async function doRollback() {
-      const r = await fetch('/api/watchdog/rollback', { method: 'POST' }).then(x => x.json());
-      alert(r.active_tunnel_id ? ('برگشت به: ' + r.active_tunnel_id) : (r.error || 'خطا'));
-      await load();
+
+    async function saveSettings() {
+      const body = {
+        node_name: document.getElementById('cfgName').value.trim(),
+        role: document.getElementById('cfgRole').value,
+        public_addr: document.getElementById('cfgPublic').value.trim(),
+        peer_addr: document.getElementById('cfgPeer').value.trim()
+      };
+      await fetch('/api/settings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      await loadAll();
+      alert('تنظیمات ذخیره شد.');
     }
-    async function genBundle() {
-      const r = await fetch('/api/bundle', { method: 'POST' }).then(x => x.json());
-      document.getElementById('bundleOut').textContent = r.bundle || r.error;
-    }
+
     async function showCfg(id) {
       const r = await fetch('/api/tunnels/' + encodeURIComponent(id) + '/config').then(x => x.json());
-      document.getElementById('cfgOut').textContent = r.config || r.error;
-      document.getElementById('cfgOut').scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-    async function showUnit(id) {
-      const r = await fetch('/api/tunnels/' + encodeURIComponent(id) + '/systemd').then(x => x.json());
-      document.getElementById('cfgOut').textContent = r.unit || r.error;
-      document.getElementById('cfgOut').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      go('manage');
+      document.getElementById('outBox').textContent = r.config || r.error;
     }
     async function showSysctl() {
       const r = await fetch('/api/sysctl').then(x => x.json());
-      document.getElementById('cfgOut').textContent = r.sysctl || r.error;
-      document.getElementById('cfgOut').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      document.getElementById('outBox').textContent = r.sysctl || r.error;
     }
-    load();
+    async function exportBackup() {
+      const r = await fetch('/api/backup').then(x => x.json());
+      document.getElementById('outBox').textContent = JSON.stringify(r, null, 2);
+    }
+    async function genBundle() {
+      const r = await fetch('/api/bundle', { method: 'POST' }).then(x => x.json());
+      document.getElementById('outBox').textContent = r.bundle || r.error;
+    }
+    async function doRollback() {
+      const r = await fetch('/api/watchdog/rollback', { method: 'POST' }).then(x => x.json());
+      alert(r.active_tunnel_id ? ('برگشت به: ' + r.active_tunnel_id) : (r.error || 'موردی ثبت نشده'));
+    }
+
+    const h = location.hash.replace('#/', '');
+    if (['overview','scan','modes','tunnels','manage'].includes(h)) go(h);
+    loadAll();
+    refreshTelemetry();
+    setInterval(refreshTelemetry, 3000);
   </script>
 </body>
 </html>
