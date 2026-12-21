@@ -30,6 +30,12 @@ func Templates() []Template {
 			Description: "Psiphon outbound proxy helper for foreign VPS nodes.",
 		},
 		{
+			Kind:        "xpsiphon",
+			Name:        "xPsiphon",
+			Repo:        "https://github.com/IzumiRain/xPsiphon",
+			Description: "Psiphon-based multi-region outbound integration.",
+		},
+		{
 			Kind:        "direct",
 			Name:        "Direct",
 			Repo:        "",
