@@ -4,21 +4,28 @@ import (
 	"fmt"
 	"net"
 	"time"
+
+	"github.com/VoidStudioos/bridgemesh/internal/config"
 )
 
-// Result holds latency and connection throughput metadata for a target endpoint.
+// Result holds latency, jitter, loss, and stability score for a target endpoint.
 type Result struct {
-	Target     string  `json:"target"`
-	Reachable  bool    `json:"reachable"`
-	AvgRTTMs   float64 `json:"avg_rtt_ms"`
-	MinRTTMs   float64 `json:"min_rtt_ms"`
-	MaxRTTMs   float64 `json:"max_rtt_ms"`
-	Samples    int     `json:"samples"`
-	PacketLoss float64 `json:"packet_loss_pct"`
-	Error      string  `json:"error,omitempty"`
+	TunnelID       string  `json:"tunnel_id,omitempty"`
+	Name           string  `json:"name,omitempty"`
+	Driver         string  `json:"driver,omitempty"`
+	Target         string  `json:"target"`
+	Reachable      bool    `json:"reachable"`
+	AvgRTTMs       float64 `json:"avg_rtt_ms"`
+	MinRTTMs       float64 `json:"min_rtt_ms"`
+	MaxRTTMs       float64 `json:"max_rtt_ms"`
+	JitterMs       float64 `json:"jitter_ms"`
+	Samples        int     `json:"samples"`
+	PacketLoss     float64 `json:"packet_loss_pct"`
+	StabilityScore int     `json:"stability_score"` // 0..100
+	Error          string  `json:"error,omitempty"`
 }
 
-// RunTCP probes a TCP host:port multiple times and computes min/avg/max RTT and loss.
+// RunTCP probes a TCP host:port multiple times and computes RTT, jitter, loss, and stability score.
 func RunTCP(host string, port, samples int, timeout time.Duration) Result {
 	if samples <= 0 {
 		samples = 5
@@ -49,13 +56,32 @@ func RunTCP(host string, port, samples int, timeout time.Duration) Result {
 		}
 		okCount++
 	}
+	res.PacketLoss = float64(samples-okCount) / float64(samples) * 100.0
 	if okCount > 0 {
 		res.Reachable = true
 		res.AvgRTTMs = sum / float64(okCount)
 		res.MinRTTMs = minRTT
 		res.MaxRTTMs = maxRTT
+		res.JitterMs = maxRTT - minRTT
 		res.Error = ""
+		score := 100.0 - res.PacketLoss*0.8 - res.JitterMs*0.2
+		if score < 0 {
+			score = 0
+		}
+		res.StabilityScore = int(score)
 	}
-	res.PacketLoss = float64(samples-okCount) / float64(samples) * 100.0
 	return res
+}
+
+// RunAll benchmarks every tunnel in the list and returns results with stability scores.
+func RunAll(tunnels []config.Tunnel, samples int, timeout time.Duration) []Result {
+	out := make([]Result, 0, len(tunnels))
+	for _, t := range tunnels {
+		r := RunTCP(t.RemoteAddr, t.ControlPort, samples, timeout)
+		r.TunnelID = t.ID
+		r.Name = t.Name
+		r.Driver = t.Driver
+		out = append(out, r)
+	}
+	return out
 }

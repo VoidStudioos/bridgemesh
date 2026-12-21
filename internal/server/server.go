@@ -75,6 +75,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/bundle", s.handleBundle)
 	s.mux.HandleFunc("/api/carriers", s.handleCarrier)
 	s.mux.HandleFunc("/api/benchmark", s.handleBenchmark)
+	s.mux.HandleFunc("/api/benchmark/all", s.handleBenchmarkAll)
 	s.mux.HandleFunc("/api/backup", s.handleBackup)
 	s.mux.HandleFunc("/api/cluster/nodes", s.handleClusterNodes)
 	s.mux.HandleFunc("/api/tunnels", s.handleTunnels)
@@ -314,6 +315,16 @@ func (s *Server) handleBenchmark(w http.ResponseWriter, r *http.Request) {
 	}
 	res := benchmark.RunTCP(req.Host, req.Port, req.Samples, 2*time.Second)
 	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleBenchmarkAll(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	cfg := s.store.Get()
+	results := benchmark.RunAll(cfg.Tunnels, 5, 2*time.Second)
+	writeJSON(w, http.StatusOK, results)
 }
 
 func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
