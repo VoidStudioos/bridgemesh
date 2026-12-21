@@ -295,7 +295,16 @@
           <input id="bHost" placeholder="Host/IP" value="213.176.79.139" />
           <input id="bPort" type="number" placeholder="Port" value="3080" style="width:95px" />
           <input id="bSamples" type="number" placeholder="Samples" value="5" style="width:85px" />
-          <button onclick="runBench()">اجرای بنچمارک</button>
+          <button onclick="runBench()">تست تکی</button>
+          <button class="sec" onclick="runBenchAll()">بنچمارک همه (به ترتیب اولویت)</button>
+        </div>
+        <div id="benchTableWrap" style="margin-top:12px; display:none; overflow-x:auto">
+          <table>
+            <thead>
+              <tr><th>نام</th><th>موتور</th><th>پینگ میانگین</th><th>جیتر</th><th>پکت‌لاس</th><th>پایداری</th></tr>
+            </thead>
+            <tbody id="benchBody"></tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -415,6 +424,22 @@
       const r = await fetch('/api/benchmark', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) }).then(x => x.json());
       document.getElementById('cfgOut').textContent = JSON.stringify(r, null, 2);
       document.getElementById('cfgOut').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    async function runBenchAll() {
+      const wrap = document.getElementById('benchTableWrap');
+      const body = document.getElementById('benchBody');
+      wrap.style.display = 'block';
+      body.innerHTML = '<tr><td colspan="6">در حال تست تونل‌ها به ترتیب اولویت...</td></tr>';
+      const rows = await fetch('/api/benchmark/all', { method: 'POST' }).then(x => x.json());
+      body.innerHTML = (rows || []).map(r => `
+        <tr>
+          <td>${r.name || r.tunnel_id}</td>
+          <td class="mono">${r.driver || '-'}</td>
+          <td class="mono">${r.reachable ? r.avg_rtt_ms.toFixed(1) + ' ms' : '-'}</td>
+          <td class="mono">${r.reachable ? r.jitter_ms.toFixed(1) + ' ms' : '-'}</td>
+          <td class="mono">${r.packet_loss_pct.toFixed(0)}%</td>
+          <td><span class="status-pill ${r.reachable ? 'ok' : 'bad'}"><span class="dot ${r.reachable ? 'ok' : 'bad'}"></span>${r.stability_score} / 100</span></td>
+        </tr>`).join('');
     }
     async function addNode() {
       const body = {
