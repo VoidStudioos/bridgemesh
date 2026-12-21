@@ -3,6 +3,7 @@ package benchmark
 import (
 	"fmt"
 	"net"
+	"sort"
 	"time"
 
 	"github.com/VoidStudioos/bridgemesh/internal/config"
@@ -73,10 +74,15 @@ func RunTCP(host string, port, samples int, timeout time.Duration) Result {
 	return res
 }
 
-// RunAll benchmarks every tunnel in the list and returns results with stability scores.
+// RunAll benchmarks every tunnel sequentially in ascending Priority order.
 func RunAll(tunnels []config.Tunnel, samples int, timeout time.Duration) []Result {
-	out := make([]Result, 0, len(tunnels))
-	for _, t := range tunnels {
+	ordered := make([]config.Tunnel, len(tunnels))
+	copy(ordered, tunnels)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		return ordered[i].Priority < ordered[j].Priority
+	})
+	out := make([]Result, 0, len(ordered))
+	for _, t := range ordered {
 		r := RunTCP(t.RemoteAddr, t.ControlPort, samples, timeout)
 		r.TunnelID = t.ID
 		r.Name = t.Name
