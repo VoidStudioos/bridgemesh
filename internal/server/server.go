@@ -53,7 +53,7 @@ func NewWithOptions(store *config.Store, secret, authToken string, wd *watchdog.
 		secret:    secret,
 		authToken: authToken,
 		wd:        wd,
-		cluster:   cluster.NewRegistry(),
+		cluster:   cluster.OpenRegistry("data/cluster.json"),
 		runner:    dataplane.NewRunner(),
 		benchMgr:  peerbench.NewManager(),
 		mux:       http.NewServeMux(),
@@ -73,8 +73,16 @@ func (s *Server) AutoStartEnabledNative() {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// Peer-to-peer benchmark endpoints are open to authenticated peers (or open when no authToken is set).
-	if s.authToken != "" && strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, "/api/peer/") {
+	if strings.HasPrefix(r.URL.Path, "/api/peer/") {
+		peerToken := s.store.Get().PeerToken
+		if peerToken != "" {
+			got := r.Header.Get("X-Peer-Token")
+			if subtle.ConstantTimeCompare([]byte(got), []byte(peerToken)) != 1 {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid peer token"})
+				return
+			}
+		}
+	} else if s.authToken != "" && strings.HasPrefix(r.URL.Path, "/api/") {
 		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if subtle.ConstantTimeCompare([]byte(got), []byte(s.authToken)) != 1 {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})

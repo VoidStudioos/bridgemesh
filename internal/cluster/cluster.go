@@ -1,6 +1,9 @@
 package cluster
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -16,25 +19,41 @@ type Node struct {
 	LastSeen time.Time `json:"last_seen"`
 }
 
-// Registry tracks cluster nodes in memory.
+// Registry tracks cluster nodes with optional JSON persistence.
 type Registry struct {
 	mu    sync.RWMutex
+	path  string
 	nodes map[string]Node
 }
 
-// NewRegistry creates an empty cluster registry.
+// NewRegistry creates an empty in-memory cluster registry.
 func NewRegistry() *Registry {
 	return &Registry{nodes: make(map[string]Node)}
 }
 
-// Upsert adds or updates a node.
+// OpenRegistry loads a persistent JSON registry from path (creating empty if missing).
+func OpenRegistry(path string) *Registry {
+	r := &Registry{path: path, nodes: make(map[string]Node)}
+	if data, err := os.ReadFile(path); err == nil {
+		var list []Node
+		if json.Unmarshal(data, &list) == nil {
+			for _, n := range list {
+				r.nodes[n.ID] = n
+			}
+		}
+	}
+	return r
+}
+
+// Upsert adds or updates a node and persists to disk if configured.
 func (r *Registry) Upsert(n Node) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if n.LastSeen.IsZero() {
 		n.LastSeen = time.Now()
 	}
 	r.nodes[n.ID] = n
+	r.saveLocked()
+	r.mu.Unlock()
 }
 
 // List returns all registered nodes.
@@ -48,11 +67,28 @@ func (r *Registry) List() []Node {
 	return out
 }
 
-// Remove deletes a node by ID.
+// Remove deletes a node by ID and persists to disk if configured.
 func (r *Registry) Remove(id string) bool {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	_, ok := r.nodes[id]
 	delete(r.nodes, id)
+	if ok {
+		r.saveLocked()
+	}
+	r.mu.Unlock()
 	return ok
+}
+
+func (r *Registry) saveLocked() {
+	if r.path == "" {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(r.path), 0o755)
+	list := make([]Node, 0, len(r.nodes))
+	for _, n := range r.nodes {
+		list = append(list, n)
+	}
+	if data, err := json.MarshalIndent(list, "", "  "); err == nil {
+		_ = os.WriteFile(r.path, data, 0o600)
+	}
 }

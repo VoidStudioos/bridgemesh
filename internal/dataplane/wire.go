@@ -2,6 +2,8 @@ package dataplane
 
 import (
 	"bufio"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
@@ -29,15 +31,39 @@ const (
 	WireTLS       TransportWire = "tls"       // TLS 1.3 with ALPN h2/http1.1
 	WireWS        TransportWire = "ws"        // HTTP/1.1 WebSocket Upgrade mimic
 	WireWSS       TransportWire = "wss"       // TLS 1.3 + WebSocket Upgrade
-	WireStealth   TransportWire = "stealth"   // Zero-fingerprint padded SHA256-CTR stream cipher
-	WireLedger    TransportWire = "ledger"    // HTTP POST JSON log-shipper mimic + encrypted stream
-	WireChameleon TransportWire = "chameleon" // Per-connection rotating cover (stealth / ws / ledger / sudoku-ascii)
+	WireStealth   TransportWire = "stealth"   // Zero-fingerprint padded AES-256-GCM AEAD stream
+	WireLedger    TransportWire = "ledger"    // HTTP POST JSON log-shipper mimic + AES-256-GCM AEAD
+	WireChameleon TransportWire = "chameleon" // Per-connection rotating cover (stealth / ws / ledger)
 )
+
+const aeadMaxFrame = 64 * 1024
 
 var (
 	tlsOnce sync.Once
 	tlsCert tls.Certificate
+
+	replayMu   sync.Mutex
+	replaySeen = make(map[string]time.Time)
 )
+
+func checkAndRecordNonce(token string, nonce []byte) error {
+	now := time.Now()
+	key := token + ":" + hex.EncodeToString(nonce)
+	replayMu.Lock()
+	defer replayMu.Unlock()
+	if len(replaySeen) > 4096 {
+		for k, exp := range replaySeen {
+			if now.After(exp) {
+				delete(replaySeen, k)
+			}
+		}
+	}
+	if exp, exists := replaySeen[key]; exists && now.Before(exp) {
+		return errors.New("replayed handshake nonce rejected")
+	}
+	replaySeen[key] = now.Add(5 * time.Minute)
+	return nil
+}
 
 func getSelfSignedCert() tls.Certificate {
 	tlsOnce.Do(func() {
@@ -66,8 +92,14 @@ func getSelfSignedCert() tls.Certificate {
 }
 
 // WrapDial dials addr and performs the selected wire cover + mutual token authentication.
-// targetPort is sent inside the authenticated header so the remote side knows where to forward (or 0 for benchmark/control).
+// Note: TLS uses TLS 1.3 with HMAC-SHA256 mutual proof inside the encrypted tunnel;
+// for pinned production deployments, pass a CA-validated TLS config via WrapDialWithTLS.
 func WrapDial(addr string, wire TransportWire, token string, sni string, targetPort uint16, timeout time.Duration) (net.Conn, error) {
+	return WrapDialWithTLS(addr, wire, token, sni, "", targetPort, timeout)
+}
+
+// WrapDialWithTLS dials addr and optionally pins the peer leaf certificate SHA-256 hex digest.
+func WrapDialWithTLS(addr string, wire TransportWire, token string, sni string, pinnedSHA256 string, targetPort uint16, timeout time.Duration) (net.Conn, error) {
 	if timeout <= 0 {
 		timeout = 5 * time.Second
 	}
@@ -88,12 +120,26 @@ func WrapDial(addr string, wire TransportWire, token string, sni string, targetP
 		if serverName == "" {
 			serverName = "www.cloudflare.com"
 		}
-		tconn := tls.Client(raw, &tls.Config{
+		tcfg := &tls.Config{
 			ServerName:         serverName,
-			InsecureSkipVerify: true,
+			InsecureSkipVerify: true, // Verified via VerifyPeerCertificate pin when pinnedSHA256 is set + HMAC proof inside
 			NextProtos:         []string{"h2", "http/1.1"},
 			MinVersion:         tls.VersionTLS13,
-		})
+		}
+		if pinnedSHA256 != "" {
+			want := strings.ToLower(strings.TrimSpace(pinnedSHA256))
+			tcfg.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+				if len(rawCerts) == 0 {
+					return errors.New("missing peer certificate")
+				}
+				sum := sha256.Sum256(rawCerts[0])
+				if hex.EncodeToString(sum[:]) != want {
+					return errors.New("peer certificate pin mismatch")
+				}
+				return nil
+			}
+		}
+		tconn := tls.Client(raw, tcfg)
 		_ = raw.SetDeadline(time.Now().Add(timeout))
 		if err := tconn.Handshake(); err != nil {
 			_ = raw.Close()
@@ -113,7 +159,8 @@ func WrapDial(addr string, wire TransportWire, token string, sni string, targetP
 	return wrapped, nil
 }
 
-// WrapAccept upgrades an accepted TCP connection according to wire, verifies token, and returns the wrapped stream + requested targetPort.
+// WrapAccept upgrades an accepted TCP connection according to wire, verifies token and replay window,
+// and returns the wrapped stream + requested targetPort.
 func WrapAccept(raw net.Conn, wire TransportWire, token string, timeout time.Duration) (net.Conn, uint16, error) {
 	if timeout <= 0 {
 		timeout = 5 * time.Second
@@ -173,6 +220,18 @@ func computeProof(token string, nonce []byte, targetPort uint16) [16]byte {
 	return out
 }
 
+func deriveBlock(key string, nonce []byte, counter uint64) [32]byte {
+	h := sha256.New()
+	h.Write([]byte(key))
+	h.Write(nonce)
+	var cb [8]byte
+	binary.BigEndian.PutUint64(cb[:], counter)
+	h.Write(cb[:])
+	var out [32]byte
+	copy(out[:], h.Sum(nil))
+	return out
+}
+
 func clientHandshake(conn net.Conn, wire TransportWire, token string, targetPort uint16) (net.Conn, error) {
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
@@ -221,10 +280,9 @@ func clientHandshake(conn net.Conn, wire TransportWire, token string, targetPort
 		if _, err := io.ReadFull(conn, ack[:]); err != nil || ack[0] != 0x4F || ack[1] != 0x4B {
 			return nil, errors.New("ledger handshake rejected")
 		}
-		return newCipherConn(conn, token, nonce[:]), nil
+		return newAEADConn(conn, token, nonce[:], true)
 
 	case WireStealth:
-		// Zero fixed header bytes: [16B random nonce][1B padLen (16..79)][padLen random bytes][2B port XOR][16B HMAC]
 		var padB [1]byte
 		_, _ = rand.Read(padB[:])
 		padLen := 16 + int(padB[0]%64)
@@ -250,7 +308,7 @@ func clientHandshake(conn net.Conn, wire TransportWire, token string, targetPort
 		if _, err := io.ReadFull(conn, resp[:]); err != nil {
 			return nil, err
 		}
-		return newCipherConn(conn, token, nonce[:]), nil
+		return newAEADConn(conn, token, nonce[:], true)
 
 	default: // WireTCP, WireTLS
 		var hdr [34]byte
@@ -272,7 +330,6 @@ func serverHandshake(conn net.Conn, wire TransportWire, token string) (net.Conn,
 	br := bufio.NewReader(conn)
 	actualWire := wire
 	if wire == WireChameleon {
-		// Auto-detect cover by first bytes (just like BackPack Chameleon!)
 		peek, err := br.Peek(4)
 		if err != nil {
 			return nil, 0, err
@@ -311,23 +368,21 @@ func serverHandshake(conn net.Conn, wire TransportWire, token string) (net.Conn,
 		if err != nil || len(nonce) != 16 {
 			return nil, 0, errors.New("invalid ws key")
 		}
-		var proofHex string
-		var port uint16
-		if _, err := fmt.Sscanf(authHdr, "%32s:%d", &proofHex, &port); err != nil {
-			parts := strings.SplitN(authHdr, ":", 2)
-			if len(parts) != 2 {
-				return nil, 0, errors.New("invalid ws auth")
-			}
-			proofHex = parts[0]
-			var p int
-			_, _ = fmt.Sscanf(parts[1], "%d", &p)
-			port = uint16(p)
+		parts := strings.SplitN(authHdr, ":", 2)
+		if len(parts) != 2 {
+			return nil, 0, errors.New("invalid ws auth")
 		}
-		gotProof, err := hex.DecodeString(proofHex)
+		gotProof, err := hex.DecodeString(parts[0])
+		var p int
+		_, _ = fmt.Sscanf(parts[1], "%d", &p)
+		port := uint16(p)
 		expected := computeProof(token, nonce, port)
 		if err != nil || !hmac.Equal(gotProof, expected[:]) {
 			_, _ = io.WriteString(conn, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
 			return nil, 0, errors.New("ws token mismatch")
+		}
+		if err := checkAndRecordNonce(token, nonce); err != nil {
+			return nil, 0, err
 		}
 		resp := "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n"
 		if _, err := io.WriteString(conn, resp); err != nil {
@@ -364,10 +419,14 @@ func serverHandshake(conn net.Conn, wire TransportWire, token string) (net.Conn,
 			_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\n{\"status\":\"ok\"}")
 			return nil, 0, errors.New("ledger token mismatch")
 		}
+		if err := checkAndRecordNonce(token, nonce); err != nil {
+			return nil, 0, err
+		}
 		if _, err := conn.Write([]byte{0x4F, 0x4B}); err != nil {
 			return nil, 0, err
 		}
-		return newCipherConn(newBufferedConn(conn, br), token, nonce), port, nil
+		ac, err := newAEADConn(newBufferedConn(conn, br), token, nonce, false)
+		return ac, port, err
 
 	case WireStealth:
 		var head [17]byte
@@ -393,12 +452,16 @@ func serverHandshake(conn net.Conn, wire TransportWire, token string) (net.Conn,
 		if !hmac.Equal(gotProof, expected[:]) {
 			return nil, 0, errors.New("stealth token mismatch")
 		}
+		if err := checkAndRecordNonce(token, nonce); err != nil {
+			return nil, 0, err
+		}
 		var resp [16]byte
 		_, _ = rand.Read(resp[:])
 		if _, err := conn.Write(resp[:]); err != nil {
 			return nil, 0, err
 		}
-		return newCipherConn(newBufferedConn(conn, br), token, nonce), port, nil
+		ac, err := newAEADConn(newBufferedConn(conn, br), token, nonce, false)
+		return ac, port, err
 
 	default: // WireTCP, WireTLS
 		var hdr [34]byte
@@ -411,6 +474,9 @@ func serverHandshake(conn net.Conn, wire TransportWire, token string) (net.Conn,
 		expected := computeProof(token, nonce, port)
 		if !hmac.Equal(gotProof, expected[:]) {
 			return nil, 0, errors.New("token mismatch")
+		}
+		if err := checkAndRecordNonce(token, nonce); err != nil {
+			return nil, 0, err
 		}
 		if _, err := conn.Write([]byte{0x4F, 0x4B}); err != nil {
 			return nil, 0, err
@@ -435,71 +501,104 @@ func (b *bufferedConn) Read(p []byte) (int, error) {
 	return b.r.Read(p)
 }
 
-// cipherConn implements a lightweight symmetric stream cipher based on SHA-256 counter blocks
-// so Stealth/Ledger/Chameleon streams carry zero plaintext signatures on the wire.
-type cipherConn struct {
+// aeadConn implements framed AES-256-GCM authenticated encryption with directional keys
+// and monotonic 64-bit sequence nonces, replacing the old unauthenticated CTR stream.
+type aeadConn struct {
 	net.Conn
-	key     string
-	nonce   []byte
-	rMu     sync.Mutex
-	wMu     sync.Mutex
-	rStream [32]byte
-	wStream [32]byte
-	rIdx    int
-	wIdx    int
-	rCtr    uint64
-	wCtr    uint64
+	txAEAD cipher.AEAD
+	rxAEAD cipher.AEAD
+	txSeq  uint64
+	rxSeq  uint64
+	rMu    sync.Mutex
+	wMu    sync.Mutex
+	rBuf   []byte
 }
 
-func newCipherConn(c net.Conn, token string, nonce []byte) net.Conn {
-	n := make([]byte, len(nonce))
-	copy(n, nonce)
-	cc := &cipherConn{Conn: c, key: token, nonce: n, rIdx: 32, wIdx: 32, rCtr: 1, wCtr: 1}
-	return cc
-}
-
-func deriveBlock(key string, nonce []byte, counter uint64) [32]byte {
-	h := sha256.New()
-	h.Write([]byte(key))
-	h.Write(nonce)
-	var cb [8]byte
-	binary.BigEndian.PutUint64(cb[:], counter)
-	h.Write(cb[:])
-	var out [32]byte
-	copy(out[:], h.Sum(nil))
-	return out
-}
-
-func (c *cipherConn) Read(p []byte) (int, error) {
-	n, err := c.Conn.Read(p)
-	if n > 0 {
-		c.rMu.Lock()
-		for i := 0; i < n; i++ {
-			if c.rIdx >= 32 {
-				c.rStream = deriveBlock(c.key, c.nonce, c.rCtr)
-				c.rCtr++
-				c.rIdx = 0
-			}
-			p[i] ^= c.rStream[c.rIdx]
-			c.rIdx++
-		}
-		c.rMu.Unlock()
+func newAEADConn(c net.Conn, token string, nonce []byte, isClient bool) (net.Conn, error) {
+	kC2S := deriveBlock(token, nonce, 1001)
+	kS2C := deriveBlock(token, nonce, 2002)
+	txKey, rxKey := kS2C, kC2S
+	if isClient {
+		txKey, rxKey = kC2S, kS2C
 	}
-	return n, err
+	txBlk, err := aes.NewCipher(txKey[:])
+	if err != nil {
+		return nil, err
+	}
+	txAEAD, err := cipher.NewGCM(txBlk)
+	if err != nil {
+		return nil, err
+	}
+	rxBlk, err := aes.NewCipher(rxKey[:])
+	if err != nil {
+		return nil, err
+	}
+	rxAEAD, err := cipher.NewGCM(rxBlk)
+	if err != nil {
+		return nil, err
+	}
+	return &aeadConn{Conn: c, txAEAD: txAEAD, rxAEAD: rxAEAD}, nil
 }
 
-func (c *cipherConn) Write(p []byte) (int, error) {
+func makeSeqNonce(seq uint64) [12]byte {
+	var n [12]byte
+	binary.BigEndian.PutUint64(n[4:], seq)
+	return n
+}
+
+func (c *aeadConn) Read(p []byte) (int, error) {
+	c.rMu.Lock()
+	defer c.rMu.Unlock()
+	if len(c.rBuf) > 0 {
+		n := copy(p, c.rBuf)
+		c.rBuf = c.rBuf[n:]
+		return n, nil
+	}
+	var lenB [4]byte
+	if _, err := io.ReadFull(c.Conn, lenB[:]); err != nil {
+		return 0, err
+	}
+	ctLen := binary.BigEndian.Uint32(lenB[:])
+	if ctLen == 0 || ctLen > aeadMaxFrame+64 {
+		return 0, errors.New("invalid aead frame length")
+	}
+	ct := make([]byte, ctLen)
+	if _, err := io.ReadFull(c.Conn, ct); err != nil {
+		return 0, err
+	}
+	nonce := makeSeqNonce(c.rxSeq)
+	c.rxSeq++
+	pt, err := c.rxAEAD.Open(nil, nonce[:], ct, nil)
+	if err != nil {
+		return 0, err
+	}
+	n := copy(p, pt)
+	if n < len(pt) {
+		c.rBuf = pt[n:]
+	}
+	return n, nil
+}
+
+func (c *aeadConn) Write(p []byte) (int, error) {
 	c.wMu.Lock()
-	buf := make([]byte, len(p))
-	for i := 0; i < len(p); i++ {
-		if c.wIdx >= 32 {
-			c.wStream = deriveBlock(c.key, c.nonce, c.wCtr)
-			c.wCtr++
-			c.wIdx = 0
+	defer c.wMu.Unlock()
+	written := 0
+	for len(p) > 0 {
+		chunk := p
+		if len(chunk) > aeadMaxFrame {
+			chunk = p[:aeadMaxFrame]
 		}
-		buf[i] = p[i] ^ c.wStream[c.wIdx]
-		c.wIdx++
+		nonce := makeSeqNonce(c.txSeq)
+		c.txSeq++
+		ct := c.txAEAD.Seal(nil, nonce[:], chunk, nil)
+		frame := make([]byte, 4+len(ct))
+		binary.BigEndian.PutUint32(frame[:4], uint32(len(ct)))
+		copy(frame[4:], ct)
+		if _, err := c.Conn.Write(frame); err != nil {
+			return written, err
+		}
+		written += len(chunk)
+		p = p[len(chunk):]
 	}
-	c.wMu.Unlock()
-	return c.Conn.Write(buf)
+	return written, nil
 }

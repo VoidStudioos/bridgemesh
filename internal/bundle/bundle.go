@@ -12,7 +12,10 @@ import (
 	"time"
 )
 
-const Prefix = "bm1_"
+const (
+	Prefix        = "bm1_"
+	DefaultMaxAge = 24 * time.Hour
+)
 
 // Payload contains the connection parameters encoded into a one-line pairing bundle.
 type Payload struct {
@@ -23,6 +26,7 @@ type Payload struct {
 	ControlPort  int      `json:"control_port"`
 	ForwardPorts []string `json:"forward_ports"`
 	Token        string   `json:"token"`
+	Nonce        string   `json:"nonce,omitempty"`
 	CreatedAt    int64    `json:"ts"`
 }
 
@@ -43,6 +47,11 @@ func Encode(p Payload, secret string) (string, error) {
 	if p.CreatedAt == 0 {
 		p.CreatedAt = time.Now().Unix()
 	}
+	if p.Nonce == "" {
+		if n, err := GenerateToken(8); err == nil {
+			p.Nonce = n
+		}
+	}
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return "", err
@@ -52,8 +61,13 @@ func Encode(p Payload, secret string) (string, error) {
 	return Prefix + encoded + "." + sig, nil
 }
 
-// Decode verifies and parses a `bm1_...` pairing bundle.
+// Decode verifies and parses a `bm1_...` pairing bundle using DefaultMaxAge.
 func Decode(s string, secret string) (Payload, error) {
+	return DecodeWithMaxAge(s, secret, DefaultMaxAge)
+}
+
+// DecodeWithMaxAge verifies signature, format, and optional TTL against replay attacks.
+func DecodeWithMaxAge(s string, secret string, maxAge time.Duration) (Payload, error) {
 	var p Payload
 	s = strings.TrimSpace(s)
 	if !strings.HasPrefix(s, Prefix) {
@@ -74,6 +88,15 @@ func Decode(s string, secret string) (Payload, error) {
 	}
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return p, err
+	}
+	if maxAge > 0 && p.CreatedAt > 0 {
+		age := time.Since(time.Unix(p.CreatedAt, 0))
+		if age > maxAge {
+			return p, errors.New("bundle expired")
+		}
+		if age < -5*time.Minute {
+			return p, errors.New("bundle timestamp is in the future")
+		}
 	}
 	return p, nil
 }

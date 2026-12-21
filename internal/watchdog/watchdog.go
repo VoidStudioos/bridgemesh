@@ -29,6 +29,14 @@ type Watchdog struct {
 	history        []Sample
 	lastHealthyID  string
 	lastSwitchTime time.Time
+	onSwitch       func(prevID, nextID string)
+}
+
+// SetOnSwitch registers a callback invoked whenever AutoFailover switches active tunnels.
+func (w *Watchdog) SetOnSwitch(fn func(prevID, nextID string)) {
+	w.mu.Lock()
+	w.onSwitch = fn
+	w.mu.Unlock()
 }
 
 // New creates a new Watchdog.
@@ -91,8 +99,12 @@ func (w *Watchdog) RunOnce() Sample {
 				w.mu.Lock()
 				w.lastHealthyID = prev
 				w.lastSwitchTime = time.Now()
+				cb := w.onSwitch
 				w.mu.Unlock()
 				c.ActiveTunnelID = active
+				if cb != nil {
+					go cb(prev, active)
+				}
 			}
 		} else {
 			active = c.ActiveTunnelID
