@@ -1,0 +1,10 @@
+[package]
+name = "bridgemesh-rs"
+version = "2.0.0-alpha"
+edition = "2021"
+description = "Zero-dependency Rust port of BridgeMesh control plane and codecs"
+license = "MIT"
+
+[[bin]]
+name = "bridgemesh-rs"
+path = "src/main.rs"
