@@ -335,6 +335,7 @@
           <button class="btn btn-primary" onclick="runCfScan('v4')">اسکن IPv4</button>
           <button class="btn" onclick="runCfScan('v6')">اسکن IPv6</button>
           <button class="btn" onclick="runCfScan('sni')">SNI Finder</button>
+          <button class="btn" onclick="runRealityScore()">امتیازدهی A–F</button>
           <button class="btn" onclick="runCfScan('neighbors')">اسکن همسایه /24</button>
           <button class="btn btn-sm" onclick="copyCfHealthy()">کپی سالم‌ها</button>
         </div>
@@ -745,6 +746,33 @@
       const lines = lastCfResults.filter(r => r.ok).map(r => r.target).join('\n');
       if (!lines) return toast('مورد سالمی برای کپی نیست.');
       try { await navigator.clipboard.writeText(lines); toast(`${lastCfResults.filter(r => r.ok).length} مورد کپی شد.`); }
+      catch { toast('کپی ناموفق بود.'); }
+    }
+    async function runRealityScore() {
+      const st = document.getElementById('cfStatus');
+      const target = document.getElementById('cfTarget').value.trim() || '1.1.1.1:443';
+      const threads = document.getElementById('cfThreads').value || 8;
+      const frag = document.getElementById('cfFrag').checked ? '&fragment=1' : '';
+      st.textContent = 'در حال امتیازدهی چندپروب (A–F / USE-MAYBE-AVOID)...';
+      try {
+        const rows = await fetch(`/api/reality/score?target=${encodeURIComponent(target)}&probes=2&threads=${threads}${frag}`).then(r => r.json());
+        const useCount = rows.filter(r => r.bucket === 'USE').length;
+        st.textContent = `انجام شد: ${useCount} دامنه در گروه USE از ${rows.length} مورد.`;
+        document.getElementById('cfBody').innerHTML = rows.map((r, i) => `
+          <tr>
+            <td class="mono">${i + 1}</td>
+            <td class="mono" dir="ltr" style="text-align:left">${r.sni}</td>
+            <td><span class="chip ${r.bucket === 'USE' ? 'ok' : ''}">${r.grade} • ${r.bucket}</span></td>
+            <td class="mono">${r.eligible ? r.avg_rtt_ms.toFixed(1) + ' ms' : '-'}</td>
+            <td style="font-size:11.5px;color:var(--muted)">${r.reason} <button class="btn btn-sm" style="margin-right:6px" onclick="copyRealityCfg('${r.sni}')">realitySettings</button></td>
+          </tr>`).join('');
+      } catch {
+        st.textContent = 'خطا در ارتباط با /api/reality/score (در نسخهٔ Rust فعال است).';
+      }
+    }
+    async function copyRealityCfg(sni) {
+      const snip = `{"show":false,"dest":"${sni}:443","xver":0,"serverNames":["${sni}"],"privateKey":"<YOUR_PRIVATE_KEY>","shortIds":[""]}`;
+      try { await navigator.clipboard.writeText(snip); toast(`realitySettings برای ${sni} کپی شد.`); }
       catch { toast('کپی ناموفق بود.'); }
     }
 

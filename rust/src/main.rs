@@ -8,6 +8,7 @@ mod ipv6;
 mod mirage;
 mod presets;
 mod pulse;
+mod reality_scorer;
 mod sarab;
 mod scanner;
 mod spoof;
@@ -100,6 +101,28 @@ fn main() {
             let sni = arg_val(&args, "--sni").unwrap_or("www.cloudflare.com");
             let pad: usize = arg_val(&args, "--pad").and_then(|v| v.parse().ok()).unwrap_or(24);
             println!("{}", spoof::preview_json(prof, text, sni, pad));
+        }
+        "score-snis" => {
+            let target = arg_val(&args, "--target").unwrap_or("1.1.1.1:443");
+            let probes: usize = arg_val(&args, "--probes").and_then(|v| v.parse().ok()).unwrap_or(2);
+            let threads: usize = arg_val(&args, "--threads").and_then(|v| v.parse().ok()).unwrap_or(8);
+            let frag = has_flag(&args, "--fragment");
+            let snis = if let Some(p) = arg_val(&args, "--sni-file") {
+                scanner::load_snis_file(p).unwrap_or_else(|_| reality_scorer::default_sni_list())
+            } else {
+                reality_scorer::default_sni_list()
+            };
+            let scores = reality_scorer::score_snis_parallel(target, &snis, probes, threads, 2000, frag);
+            if has_flag(&args, "--json") {
+                println!("{}", reality_scorer::scores_to_json(&scores));
+            } else {
+                for r in &scores {
+                    println!(
+                        "{:<26} grade={:<2} [{:<5}] score={:>5.1}  rtt={:>5.1}ms  jit={:>4.1}ms  {}",
+                        r.sni, r.grade, r.bucket, r.score, r.avg_rtt_ms, r.jitter_ms, r.reason
+                    );
+                }
+            }
         }
         "scan-v6" => {
             let count: usize = arg_val(&args, "--count").and_then(|v| v.parse().ok()).unwrap_or(14);
@@ -226,6 +249,19 @@ fn handle_client(mut stream: TcpStream) {
             let sni = query_param(query, "sni").unwrap_or("www.cloudflare.com");
             let pad = query_param(query, "pad").and_then(|v| v.parse::<usize>().ok()).unwrap_or(24);
             ("200 OK", "application/json", spoof::preview_json(prof, text, sni, pad))
+        }
+        "/api/reality/score" => {
+            let target = query_param(query, "target").unwrap_or("1.1.1.1:443");
+            let probes = query_param(query, "probes").and_then(|v| v.parse::<usize>().ok()).unwrap_or(2);
+            let threads = query_param(query, "threads").and_then(|v| v.parse::<usize>().ok()).unwrap_or(8);
+            let frag = query_param(query, "fragment") == Some("1");
+            let snis = reality_scorer::default_sni_list();
+            let scores = reality_scorer::score_snis_parallel(target, &snis, probes, threads, 2000, frag);
+            ("200 OK", "application/json", reality_scorer::scores_to_json(&scores))
+        }
+        "/api/reality/snippet" => {
+            let sni = query_param(query, "sni").unwrap_or("www.cloudflare.com");
+            ("200 OK", "application/json", reality_scorer::reality_settings_snippet(sni))
         }
         "/api/sarab/check" => {
             let st = sarab::check_kernel();
