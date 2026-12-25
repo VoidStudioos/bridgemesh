@@ -26,6 +26,8 @@ fn main() {
             let st = sarab::check_kernel();
             println!("{}", sarab::status_json(&st));
         }
+        "modes" => println!("{}", presets::modes_json()),
+        "presets" => println!("{}", presets::presets_json()),
         "pair" => {
             let hub = args.windows(2).find(|w| w[0] == "--hub" || w[0] == "-hub").map(|w| w[1].as_str()).unwrap_or("127.0.0.1");
             let drv = args.windows(2).find(|w| w[0] == "--driver" || w[0] == "-driver").map(|w| w[1].as_str()).unwrap_or("bridgemesh");
