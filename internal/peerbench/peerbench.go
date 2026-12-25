@@ -423,11 +423,23 @@ func (m *Manager) Stop() {
 // StartJob launches a background sequential priority benchmark against peerAPIAddr (e.g. "176.117.107.180:7788")
 // using localPublicIP (e.g. "213.176.79.139") for Reverse callbacks.
 func (m *Manager) StartJob(peerAPIAddr, peerToken, localPublicIP, directionFilter string, payloadBytes int) error {
+	return m.StartJobWithModes(peerAPIAddr, peerToken, localPublicIP, directionFilter, nil, payloadBytes)
+}
+
+// StartJobWithModes launches a sequential priority benchmark restricted to modeIDs when non-empty.
+func (m *Manager) StartJobWithModes(peerAPIAddr, peerToken, localPublicIP, directionFilter string, modeIDs []string, payloadBytes int) error {
 	peerAPIAddr = strings.TrimSpace(peerAPIAddr)
 	if peerAPIAddr == "" {
 		return errors.New("آدرس پنل سرور مقابل (Peer Address) تنظیم نشده است")
 	}
 	m.Stop()
+
+	allow := make(map[string]bool, len(modeIDs))
+	for _, id := range modeIDs {
+		if trimmed := strings.TrimSpace(id); trimmed != "" {
+			allow[trimmed] = true
+		}
+	}
 
 	// Select runnable modes in strict Priority ascending order
 	all := modes.All()
@@ -436,7 +448,11 @@ func (m *Manager) StartJob(peerAPIAddr, peerToken, localPublicIP, directionFilte
 		if !spec.NativeRunnable {
 			continue
 		}
-		if directionFilter != "" && directionFilter != "all" && string(spec.NativeDirection) != directionFilter {
+		if len(allow) > 0 {
+			if !allow[spec.ID] {
+				continue
+			}
+		} else if directionFilter != "" && directionFilter != "all" && string(spec.NativeDirection) != directionFilter {
 			continue
 		}
 		selected = append(selected, spec)

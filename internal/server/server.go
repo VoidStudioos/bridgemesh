@@ -494,10 +494,11 @@ func (s *Server) handleScanStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		PeerAddr     string `json:"peer_addr"`
-		LocalIP      string `json:"local_ip"`
-		Direction    string `json:"direction"` // all, reverse, direct
-		PayloadBytes int    `json:"payload_bytes"`
+		PeerAddr     string   `json:"peer_addr"`
+		LocalIP      string   `json:"local_ip"`
+		Direction    string   `json:"direction"` // all, reverse, direct
+		ModeIDs      []string `json:"mode_ids"`  // optional subset of mode IDs
+		PayloadBytes int      `json:"payload_bytes"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
 	cfg := s.store.Get()
@@ -518,7 +519,7 @@ func (s *Server) handleScanStart(w http.ResponseWriter, r *http.Request) {
 			}
 		})
 	}
-	if err := s.benchMgr.StartJob(peer, cfg.PeerToken, localIP, req.Direction, req.PayloadBytes); err != nil {
+	if err := s.benchMgr.StartJobWithModes(peer, cfg.PeerToken, localIP, req.Direction, req.ModeIDs, req.PayloadBytes); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
