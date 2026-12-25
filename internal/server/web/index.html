@@ -267,6 +267,7 @@
         <div class="row">
           <input id="tName" placeholder="نام تونل" />
           <select id="tMode"></select>
+          <select id="tPreset"></select>
           <input id="tRemote" placeholder="IP سرور مقابل" value="176.117.107.180" dir="ltr" />
           <input id="tPort" type="number" value="3080" style="width:95px" placeholder="پورت" />
           <input id="tFwd" value="443=443" style="width:140px" placeholder="پورت‌ها" dir="ltr" />
@@ -337,9 +338,10 @@
     }
 
     async function loadAll() {
-      const [st, modes, disc, scan] = await Promise.all([
+      const [st, modes, presets, disc, scan] = await Promise.all([
         fetch('/api/status').then(r => r.json()),
         fetch('/api/modes').then(r => r.json()),
+        fetch('/api/presets').then(r => r.json()),
         fetch('/api/discovery').then(r => r.json()),
         fetch('/api/scan/status').then(r => r.json())
       ]);
@@ -359,6 +361,9 @@
 
       document.getElementById('tMode').innerHTML = allModes.map(m =>
         `<option value="${m.id}">[#${m.priority}] ${m.name}${m.native_runnable ? ' ★' : ''}</option>`
+      ).join('');
+      document.getElementById('tPreset').innerHTML = (presets || []).map(p =>
+        `<option value="${p.id}">${p.name_fa} — pool ${p.pool_size}</option>`
       ).join('');
 
       document.getElementById('discBody').innerHTML = (disc || []).length ? disc.map(d => `
@@ -478,6 +483,7 @@
       const body = {
         name: document.getElementById('tName').value.trim(),
         mode_id: document.getElementById('tMode').value,
+        preset: document.getElementById('tPreset').value,
         remote_addr: document.getElementById('tRemote').value.trim(),
         control_port: parseInt(document.getElementById('tPort').value, 10) || 3080,
         forward_ports: document.getElementById('tFwd').value.split(',').map(s => s.trim()).filter(Boolean)

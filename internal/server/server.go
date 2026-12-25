@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/VoidStudioos/bridgemesh/internal/modes"
 	"github.com/VoidStudioos/bridgemesh/internal/outbound"
 	"github.com/VoidStudioos/bridgemesh/internal/peerbench"
+	"github.com/VoidStudioos/bridgemesh/internal/preset"
 	"github.com/VoidStudioos/bridgemesh/internal/sarab"
 	"github.com/VoidStudioos/bridgemesh/internal/systemd"
 	"github.com/VoidStudioos/bridgemesh/internal/telemetry"
@@ -102,6 +104,7 @@ func (s *Server) routes() {
 
 	// Modes & Drivers Catalog (48 Reverse/Direct/L3/Kernel modes + 15 Drivers)
 	s.mux.HandleFunc("/api/modes", s.handleModes)
+	s.mux.HandleFunc("/api/presets", s.handlePresets)
 	s.mux.HandleFunc("/api/drivers", s.handleDrivers)
 	s.mux.HandleFunc("/api/outbounds", s.handleOutbounds)
 
@@ -300,6 +303,23 @@ func (s *Server) handleTunnels(w http.ResponseWriter, r *http.Request) {
 			if tok, err := bundle.GenerateToken(16); err == nil {
 				t.Token = tok
 			}
+		}
+		if t.Preset == "" {
+			t.Preset = "balance"
+		}
+		if pr, ok := preset.Find(t.Preset); ok {
+			if t.PoolSize <= 0 {
+				t.PoolSize = pr.PoolSize
+			}
+			if t.Extra == nil {
+				t.Extra = make(map[string]string)
+			}
+			t.Extra["preset"] = pr.ID
+			t.Extra["mux_con"] = strconv.Itoa(pr.MuxCon)
+			t.Extra["channel_size"] = strconv.Itoa(pr.ChannelSize)
+			t.Extra["so_rcvbuf"] = strconv.Itoa(pr.SORcvBuf)
+			t.Extra["so_sndbuf"] = strconv.Itoa(pr.SOSndBuf)
+			t.Extra["heartbeat"] = strconv.Itoa(pr.HeartbeatSec)
 		}
 		if t.PoolSize <= 0 {
 			t.PoolSize = 6
@@ -705,6 +725,10 @@ func (s *Server) handleClusterNodes(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 	}
+}
+
+func (s *Server) handlePresets(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, preset.All())
 }
 
 func (s *Server) handleSarabCheck(w http.ResponseWriter, _ *http.Request) {

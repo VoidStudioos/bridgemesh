@@ -25,6 +25,7 @@ type Tunnel struct {
 	Direction     string            `json:"direction,omitempty"` // reverse, direct, l3-direct, bonded, kernel
 	Transport     string            `json:"transport"`
 	Cover         string            `json:"cover,omitempty"`
+	Preset        string            `json:"preset,omitempty"` // balance, turbo, aggressive, gaming, low-ram
 	NativeLive    bool              `json:"native_live"`
 	PoolSize      int               `json:"pool_size,omitempty"`
 	Enabled       bool              `json:"enabled"`
