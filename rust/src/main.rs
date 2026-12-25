@@ -13,7 +13,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::thread;
 
-const VERSION: &str = "2.0.0 (Rust)";
+const VERSION: &str = "2.0.0 (Void Tunnel • Rust)";
 const INDEX_HTML: &str = include_str!("../../internal/server/web/index.html");
 
 fn main() {
@@ -21,7 +21,7 @@ fn main() {
     let cmd = args.get(1).map(|s| s.as_str()).unwrap_or("serve");
 
     match cmd {
-        "version" => println!("bridgemesh-rs v{}", VERSION),
+        "version" => println!("void-tunnel v{}", VERSION),
         "sarab-check" => {
             let st = sarab::check_kernel();
             println!("{}", sarab::status_json(&st));
@@ -54,7 +54,7 @@ fn main() {
 
 fn serve(addr: &str) {
     let listener = TcpListener::bind(addr).expect("failed to bind address");
-    println!("BridgeMesh-RS v{} listening on http://{}", VERSION, addr);
+    println!("Void Tunnel v{} listening on http://{}", VERSION, addr);
     for stream in listener.incoming() {
         if let Ok(conn) = stream {
             thread::spawn(move || handle_client(conn));
@@ -77,7 +77,7 @@ fn handle_client(mut stream: TcpStream) {
         "/api/status" => (
             "200 OK",
             "application/json",
-            r#"{"node_name":"bridgemesh-rs","role":"hub","tunnels":[],"outbounds":[{"id":"out-direct","name":"Direct Exit","kind":"direct","region":"NL","enabled":true}]}"#.to_string(),
+            r#"{"node_name":"void-tunnel","role":"hub","tunnels":[],"outbounds":[{"id":"out-direct","name":"Direct Exit","kind":"direct","region":"NL","enabled":true}]}"#.to_string(),
         ),
         "/api/telemetry" => {
             let st = sarab::check_kernel();

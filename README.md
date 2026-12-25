@@ -1,6 +1,6 @@
-# BridgeMesh
+# Void Tunnel
 
-An open-source (MIT), zero-dependency Go control plane for managing **Iran ⇄ Foreign** reverse tunnels, health checks, auto-failover, and multi-region outbounds from a single Web UI and CLI.
+An open-source (MIT) **Go + pure-Rust (`rust/`)** tunnel control plane and multi-cover dataplane for **Iran ⇄ Foreign** reverse/direct tunnels, Route Matrix Workbench UI, sequential priority benchmarks, and multi-region outbounds.
 
 ## Why BridgeMesh?
 - **100% Open Source (MIT):** No proprietary locks, no license servers, no 14-day checks.
