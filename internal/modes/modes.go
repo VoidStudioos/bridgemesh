@@ -385,6 +385,19 @@ func All() []ModeSpec {
 			NativeRunnable: true, NativeDirection: dataplane.DirectionDirect, NativeWire: dataplane.WireWatTunnel,
 			SummaryFA: "حالت مستقیم WatTunnel با هدر فشرده و رمزنگاری AES-256-GCM AEAD — قابل بنچمارک و اجرای زنده.",
 		},
+		{
+			ID: "bm-mirage-split", Priority: 56, Engine: "bridgemesh",
+			Name: "Mirage-Split (Asymmetric Up/Down Covers)", Direction: "bonded",
+			Transport: "split-dual", Cover: "scrap↑ + dns-shape↓", DPILevel: "extreme",
+			SummaryFA: "ایده‌ی اختصاصی Bridge: ارسال آپلود روی یک پوشش (مثلاً Scrap) و دریافت دانلود روی پوشش کاملاً متفاوت (مثلاً DNS-Shape یا Stealth) با SessionID مشترک.",
+		},
+		{
+			ID: "bm-pulse-rotate", Priority: 57, Engine: "bridgemesh",
+			Name: "Pulse-Rotate (Zero-Drop Rotating Covers)", Direction: "reverse",
+			Transport: "pulse-rotate", Cover: "stealth/scrap/splash/dns/ledger/wt", DPILevel: "extreme",
+			NativeRunnable: true, NativeDirection: dataplane.DirectionReverse, NativeWire: dataplane.WireChameleon,
+			SummaryFA: "ایده‌ی اختصاصی Bridge: چرخش بدون قطع و غیرتکراری بین ۶ پوشش AES-256-GCM برای جلوگیری از شناسایی جریان‌های طولانی.",
+		},
 	}
 }
 
