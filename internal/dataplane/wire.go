@@ -36,6 +36,9 @@ const (
 	WireScrap     TransportWire = "scrap"     // HTTP POST chunked upload + nginx 404 decoy + AES-256-GCM AEAD
 	WireSudoku    TransportWire = "sudoku"    // Printable ASCII (@.._) wrapper over AES-256-GCM AEAD
 	WireEntropy   TransportWire = "entropy"   // Low-Hamming-weight (<=2 bits) wrapper over AES-256-GCM AEAD
+	WireSplash    TransportWire = "splash"    // First-record size-padded AES-256-GCM AEAD (hides inner TLS handshake size)
+	WireDNSShape  TransportWire = "dns-shape" // DNS query/response-shaped header wrapper over AES-256-GCM AEAD
+	WireWatTunnel TransportWire = "wattunnel" // WatTunnel-style compact zero-overhead AES-256-GCM framing
 	WireChameleon TransportWire = "chameleon" // Per-connection rotating cover (stealth / ws / ledger / scrap / sudoku / entropy)
 )
 
@@ -333,6 +336,65 @@ func clientHandshake(conn net.Conn, wire TransportWire, token string, targetPort
 		}
 		return newAEADConn(newEntropyConn(conn), token, nonce[:], true)
 
+	case WireSplash:
+		// Splash pads the handshake with random-sized jitter (64..320 bytes) to mask inner TLS/VLESS sizes.
+		var padB [1]byte
+		_, _ = rand.Read(padB[:])
+		padLen := 64 + int(padB[0])
+		pad := make([]byte, padLen)
+		_, _ = rand.Read(pad)
+		var hdr [22]byte
+		hdr[0] = 'S'
+		hdr[1] = 'P'
+		copy(hdr[2:18], nonce[:])
+		binary.BigEndian.PutUint16(hdr[18:20], targetPort)
+		binary.BigEndian.PutUint16(hdr[20:22], uint16(padLen))
+		pkt := append(append(hdr[:], pad...), proof[:]...)
+		if _, err := conn.Write(pkt); err != nil {
+			return nil, err
+		}
+		var ack [2]byte
+		if _, err := io.ReadFull(conn, ack[:]); err != nil || ack[0] != 0x4F || ack[1] != 0x4B {
+			return nil, errors.New("splash handshake rejected")
+		}
+		return newAEADConn(conn, token, nonce[:], true)
+
+	case WireDNSShape:
+		// Mimics a standard DNS-over-TCP 12-byte header (TXID + flags=0x0100 + QDCOUNT=1) before AEAD stream.
+		var dnsHdr [12]byte
+		_, _ = rand.Read(dnsHdr[0:2]) // TXID
+		dnsHdr[2] = 0x01              // RD=1 standard query
+		dnsHdr[5] = 0x01              // QDCOUNT=1
+		var meta [34]byte
+		copy(meta[0:16], nonce[:])
+		binary.BigEndian.PutUint16(meta[16:18], targetPort)
+		copy(meta[18:34], proof[:])
+		if _, err := conn.Write(append(dnsHdr[:], meta[:]...)); err != nil {
+			return nil, err
+		}
+		var ack [2]byte
+		if _, err := io.ReadFull(conn, ack[:]); err != nil || ack[0] != 0x81 || ack[1] != 0x80 {
+			return nil, errors.New("dns-shape handshake rejected")
+		}
+		return newAEADConn(conn, token, nonce[:], true)
+
+	case WireWatTunnel:
+		// WatTunnel-style compact binary header + full AES-256-GCM AEAD stream.
+		var hdr [36]byte
+		hdr[0] = 'W'
+		hdr[1] = 'T'
+		copy(hdr[2:18], nonce[:])
+		binary.BigEndian.PutUint16(hdr[18:20], targetPort)
+		copy(hdr[20:36], proof[:])
+		if _, err := conn.Write(hdr[:]); err != nil {
+			return nil, err
+		}
+		var ack [2]byte
+		if _, err := io.ReadFull(conn, ack[:]); err != nil || ack[0] != 0x4F || ack[1] != 0x4B {
+			return nil, errors.New("wattunnel handshake rejected")
+		}
+		return newAEADConn(conn, token, nonce[:], true)
+
 	case WireStealth:
 		var padB [1]byte
 		_, _ = rand.Read(padB[:])
@@ -566,6 +628,87 @@ func serverHandshake(conn net.Conn, wire TransportWire, token string) (net.Conn,
 			return nil, 0, err
 		}
 		ac, err := newAEADConn(ec, token, nonce, false)
+		return ac, port, err
+
+	case WireSplash:
+		var hdr [22]byte
+		if _, err := io.ReadFull(br, hdr[:]); err != nil {
+			return nil, 0, err
+		}
+		if hdr[0] != 'S' || hdr[1] != 'P' {
+			return nil, 0, errors.New("invalid splash magic")
+		}
+		nonce := hdr[2:18]
+		port := binary.BigEndian.Uint16(hdr[18:20])
+		padLen := int(binary.BigEndian.Uint16(hdr[20:22]))
+		if padLen < 64 || padLen > 512 {
+			return nil, 0, errors.New("invalid splash pad length")
+		}
+		rest := make([]byte, padLen+16)
+		if _, err := io.ReadFull(br, rest); err != nil {
+			return nil, 0, err
+		}
+		expected := computeProof(token, nonce, port)
+		if !hmac.Equal(rest[padLen:], expected[:]) {
+			return nil, 0, errors.New("splash token mismatch")
+		}
+		if err := checkAndRecordNonce(token, nonce); err != nil {
+			return nil, 0, err
+		}
+		if _, err := conn.Write([]byte{0x4F, 0x4B}); err != nil {
+			return nil, 0, err
+		}
+		ac, err := newAEADConn(newBufferedConn(conn, br), token, nonce, false)
+		return ac, port, err
+
+	case WireDNSShape:
+		var dnsHdr [12]byte
+		if _, err := io.ReadFull(br, dnsHdr[:]); err != nil {
+			return nil, 0, err
+		}
+		if dnsHdr[2] != 0x01 || dnsHdr[5] != 0x01 {
+			return nil, 0, errors.New("invalid dns-shape header")
+		}
+		var meta [34]byte
+		if _, err := io.ReadFull(br, meta[:]); err != nil {
+			return nil, 0, err
+		}
+		nonce := meta[0:16]
+		port := binary.BigEndian.Uint16(meta[16:18])
+		expected := computeProof(token, nonce, port)
+		if !hmac.Equal(meta[18:34], expected[:]) {
+			return nil, 0, errors.New("dns-shape token mismatch")
+		}
+		if err := checkAndRecordNonce(token, nonce); err != nil {
+			return nil, 0, err
+		}
+		if _, err := conn.Write([]byte{0x81, 0x80}); err != nil {
+			return nil, 0, err
+		}
+		ac, err := newAEADConn(newBufferedConn(conn, br), token, nonce, false)
+		return ac, port, err
+
+	case WireWatTunnel:
+		var hdr [36]byte
+		if _, err := io.ReadFull(br, hdr[:]); err != nil {
+			return nil, 0, err
+		}
+		if hdr[0] != 'W' || hdr[1] != 'T' {
+			return nil, 0, errors.New("invalid wattunnel magic")
+		}
+		nonce := hdr[2:18]
+		port := binary.BigEndian.Uint16(hdr[18:20])
+		expected := computeProof(token, nonce, port)
+		if !hmac.Equal(hdr[20:36], expected[:]) {
+			return nil, 0, errors.New("wattunnel token mismatch")
+		}
+		if err := checkAndRecordNonce(token, nonce); err != nil {
+			return nil, 0, err
+		}
+		if _, err := conn.Write([]byte{0x4F, 0x4B}); err != nil {
+			return nil, 0, err
+		}
+		ac, err := newAEADConn(newBufferedConn(conn, br), token, nonce, false)
 		return ac, port, err
 
 	case WireStealth:

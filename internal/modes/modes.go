@@ -293,9 +293,10 @@ func All() []ModeSpec {
 		},
 		{
 			ID: "wt-rev-tcp", Priority: 42, Engine: "wattun",
-			Name: "WatTunnel Reverse TCP (AES-GCM)", Direction: "reverse",
-			Transport: "tcp-reverse", Cover: "aes-gcm-x25519", DPILevel: "high",
-			SummaryFA: "تانل معکوس فوق‌سبک WatTunnel با مصرف رم زیر ۱۷ مگابایت.",
+			Name: "WatTunnel Reverse TCP (AES-256-GCM)", Direction: "reverse",
+			Transport: "tcp-reverse", Cover: "aes-gcm-compact", DPILevel: "high",
+			NativeRunnable: true, NativeDirection: dataplane.DirectionReverse, NativeWire: dataplane.WireWatTunnel,
+			SummaryFA: "تانل معکوس فوق‌سبک با هدر فشرده‌ی WatTunnel و رمزنگاری استاندارد AES-256-GCM AEAD.",
 		},
 
 		// --- Hashem / Backhaul / WaterWall / NodePass / Rathole / Paqet / GOST ---
@@ -362,6 +363,27 @@ func All() []ModeSpec {
 			Transport: "tcp", Cover: "entropy", DPILevel: "extreme",
 			NativeRunnable: true, NativeDirection: dataplane.DirectionReverse, NativeWire: dataplane.WireEntropy,
 			SummaryFA: "الگوبرداری از پوشش Entropy در BackPack Chameleon: کدگذاری کم‌چگالی (حداکثر ۲ بیت 1 در هر بایت) ضد تشخیص آنتروپی DPI.",
+		},
+		{
+			ID: "bm-rev-splash", Priority: 53, Engine: "bridgemesh",
+			Name: "Reverse Splash (Handshake-Size Padding AEAD)", Direction: "reverse",
+			Transport: "tcp", Cover: "splash", DPILevel: "extreme",
+			NativeRunnable: true, NativeDirection: dataplane.DirectionReverse, NativeWire: dataplane.WireSplash,
+			SummaryFA: "الگوبرداری از BackPack Splash: پدینگ تصادفی ۶۴ تا ۳۲۰ بایتی روی شروع اتصال برای مخفی کردن سایز هندشیک داخلی TLS/VLESS.",
+		},
+		{
+			ID: "bm-rev-dns-shape", Priority: 54, Engine: "bridgemesh",
+			Name: "Reverse DNS-Shape (DNS-over-TCP Mimic AEAD)", Direction: "reverse",
+			Transport: "dns-shape", Cover: "dns-tcp-aead", DPILevel: "extreme",
+			NativeRunnable: true, NativeDirection: dataplane.DirectionReverse, NativeWire: dataplane.WireDNSShape,
+			SummaryFA: "الگوبرداری از WatTunnel DNS-Shaped: هدر ۱۲ بایتی شبیه پرس‌وجوی استاندارد DNS-over-TCP روی استریم رمزنگاری‌شده.",
+		},
+		{
+			ID: "bm-dir-wattunnel", Priority: 55, Engine: "wattun",
+			Name: "WatTunnel Direct TCP (AES-256-GCM)", Direction: "direct",
+			Transport: "wattunnel", Cover: "aes-gcm-compact", DPILevel: "high",
+			NativeRunnable: true, NativeDirection: dataplane.DirectionDirect, NativeWire: dataplane.WireWatTunnel,
+			SummaryFA: "حالت مستقیم WatTunnel با هدر فشرده و رمزنگاری AES-256-GCM AEAD — قابل بنچمارک و اجرای زنده.",
 		},
 	}
 }

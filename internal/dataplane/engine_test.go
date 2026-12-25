@@ -29,7 +29,7 @@ func TestDirectAndReverseAllWires(t *testing.T) {
 		}
 	}()
 
-	wires := []TransportWire{WireTCP, WireTLS, WireWS, WireWSS, WireStealth, WireLedger, WireScrap, WireSudoku, WireEntropy, WireChameleon}
+	wires := []TransportWire{WireTCP, WireTLS, WireWS, WireWSS, WireStealth, WireLedger, WireScrap, WireSudoku, WireEntropy, WireSplash, WireDNSShape, WireWatTunnel, WireChameleon}
 	directions := []Direction{DirectionDirect, DirectionReverse}
 
 	for _, dir := range directions {
