@@ -47,8 +47,8 @@ fn main() {
         "find-sni" => {
             let target = args.windows(2).find(|w| w[0] == "--target" || w[0] == "-target").map(|w| w[1].as_str()).unwrap_or("1.1.1.1:443");
             for sni in scanner::DEFAULT_SNIS {
-                let r = scanner::probe_sni(target, sni, 2000);
-                println!("{:<24} ok={:<5} rtt={:.1}ms", r.target, r.ok, r.rtt_ms);
+                let (r, detail) = scanner::probe_sni_detail(target, sni, 2000);
+                println!("{:<24} ok={:<5} rtt={:.1}ms  [{}]", r.target, r.ok, r.rtt_ms, detail);
             }
         }
         "pair" => {

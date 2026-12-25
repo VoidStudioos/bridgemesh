@@ -119,7 +119,8 @@ pub fn scan_ipv4(count: usize, port: u16, timeout_ms: u64) -> Vec<ScanResult> {
     results
 }
 
-/// Builds a minimal valid TLS 1.2/1.3 ClientHello record carrying the requested SNI hostname.
+/// Builds a valid TLS 1.2 ClientHello record carrying SNI, supported_groups, ec_point_formats,
+/// signature_algorithms, and ALPN so strict TLS servers (Cloudflare, Google, nginx, Xray) reply with ServerHello.
 pub fn build_tls_client_hello(sni: &str) -> Vec<u8> {
     let name = sni.as_bytes();
     // SNI extension (type 0x0000)
@@ -133,19 +134,54 @@ pub fn build_tls_client_hello(sni: &str) -> Vec<u8> {
     sni_ext.extend_from_slice(&(name.len() as u16).to_be_bytes());
     sni_ext.extend_from_slice(name);
 
-    // supported_versions (TLS 1.3 + 1.2)
-    let sv_ext: [u8; 9] = [0x00, 0x2b, 0x00, 0x05, 0x04, 0x03, 0x04, 0x03, 0x03];
+    // ec_point_formats (0x000b): uncompressed (0x00)
+    let ec_fmt: [u8; 6] = [0x00, 0x0b, 0x00, 0x02, 0x01, 0x00];
 
-    let mut exts = Vec::with_capacity(sni_ext.len() + sv_ext.len());
+    // supported_groups (0x000a): x25519, secp256r1, secp384r1
+    let groups: [u8; 12] = [
+        0x00, 0x0a, 0x00, 0x08, 0x00, 0x06, 0x00, 0x1d, 0x00, 0x17, 0x00, 0x18,
+    ];
+
+    // signature_algorithms (0x000d)
+    let sig_algs: [u8; 18] = [
+        0x00, 0x0d, 0x00, 0x0e, 0x00, 0x0c,
+        0x04, 0x03, // ecdsa_secp256r1_sha256
+        0x08, 0x04, // rsa_pss_rsae_sha256
+        0x04, 0x01, // rsa_pkcs1_sha256
+        0x05, 0x03, // ecdsa_secp384r1_sha384
+        0x08, 0x05, // rsa_pss_rsae_sha384
+        0x05, 0x01, // rsa_pkcs1_sha384
+    ];
+
+    // alpn (0x0010): "h2", "http/1.1"
+    let alpn: [u8; 18] = [
+        0x00, 0x10, 0x00, 0x0e, 0x00, 0x0c,
+        0x02, b'h', b'2',
+        0x08, b'h', b't', b't', b'p', b'/', b'1', b'.', b'1',
+    ];
+
+    let mut exts = Vec::with_capacity(
+        sni_ext.len() + ec_fmt.len() + groups.len() + sig_algs.len() + alpn.len(),
+    );
     exts.extend_from_slice(&sni_ext);
-    exts.extend_from_slice(&sv_ext);
+    exts.extend_from_slice(&ec_fmt);
+    exts.extend_from_slice(&groups);
+    exts.extend_from_slice(&sig_algs);
+    exts.extend_from_slice(&alpn);
 
-    let mut body = Vec::with_capacity(64 + exts.len());
-    body.extend_from_slice(&[0x03, 0x03]); // legacy_version TLS 1.2
+    let mut body = Vec::with_capacity(80 + exts.len());
+    body.extend_from_slice(&[0x03, 0x03]); // TLS 1.2
     body.extend_from_slice(&random_bytes(32)); // random
     body.push(0x00); // session_id len
-    // cipher_suites (TLS_AES_128_GCM_SHA256, TLS_CHACHA20_POLY1305_SHA256, ECDHE_RSA_AES_128_GCM)
-    body.extend_from_slice(&[0x00, 0x06, 0x13, 0x01, 0x13, 0x03, 0xc0, 0x2f]);
+    // cipher_suites: ECDHE-ECDSA/RSA AES-128-GCM, CHACHA20-POLY1305, AES-256-GCM
+    body.extend_from_slice(&[
+        0x00, 0x0a,
+        0xc0, 0x2b, // TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+        0xc0, 0x2f, // TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+        0xcc, 0xa9, // TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
+        0xcc, 0xa8, // TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
+        0xc0, 0x30, // TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+    ]);
     body.extend_from_slice(&[0x01, 0x00]); // compression null
     body.extend_from_slice(&(exts.len() as u16).to_be_bytes());
     body.extend_from_slice(&exts);
@@ -168,31 +204,48 @@ pub fn build_tls_client_hello(sni: &str) -> Vec<u8> {
     rec
 }
 
-/// Probes a target IP:port using a real TLS ClientHello with `sni` and verifies a ServerHello response.
-pub fn probe_sni(target_addr: &str, sni: &str, timeout_ms: u64) -> ScanResult {
+/// Probes a target IP:port using a real TLS ClientHello with `sni` and returns (ScanResult, reason).
+pub fn probe_sni_detail(target_addr: &str, sni: &str, timeout_ms: u64) -> (ScanResult, String) {
     let timeout = Duration::from_millis(timeout_ms);
     let Ok(addr) = target_addr.parse::<SocketAddr>() else {
-        return ScanResult { target: sni.to_string(), ok: false, rtt_ms: 0.0 };
+        return (ScanResult { target: sni.to_string(), ok: false, rtt_ms: 0.0 }, "bad-addr".into());
     };
     let start = Instant::now();
     let Ok(mut stream) = TcpStream::connect_timeout(&addr, timeout) else {
-        return ScanResult { target: sni.to_string(), ok: false, rtt_ms: 0.0 };
+        return (ScanResult { target: sni.to_string(), ok: false, rtt_ms: 0.0 }, "tcp-fail".into());
     };
     let _ = stream.set_read_timeout(Some(timeout));
     let _ = stream.set_write_timeout(Some(timeout));
     let hello = build_tls_client_hello(sni);
-    if stream.write_all(&hello).is_err() {
-        return ScanResult { target: sni.to_string(), ok: false, rtt_ms: 0.0 };
+    if let Err(e) = stream.write_all(&hello) {
+        return (ScanResult { target: sni.to_string(), ok: false, rtt_ms: 0.0 }, format!("write-err:{}", e.kind()));
     }
-    let mut resp = [0u8; 5];
-    match stream.read_exact(&mut resp) {
-        Ok(()) if resp[0] == 0x16 && resp[1] == 0x03 => ScanResult {
-            target: sni.to_string(),
-            ok: true,
-            rtt_ms: start.elapsed().as_secs_f64() * 1000.0,
-        },
-        _ => ScanResult { target: sni.to_string(), ok: false, rtt_ms: 0.0 },
+    let mut resp = [0u8; 7];
+    match stream.read(&mut resp) {
+        Ok(n) if n >= 2 && resp[0] == 0x16 && resp[1] == 0x03 => (
+            ScanResult {
+                target: sni.to_string(),
+                ok: true,
+                rtt_ms: start.elapsed().as_secs_f64() * 1000.0,
+            },
+            "server-hello".into(),
+        ),
+        Ok(n) if n >= 7 && resp[0] == 0x15 => (
+            ScanResult { target: sni.to_string(), ok: false, rtt_ms: 0.0 },
+            format!("tls-alert:{}", resp[6]),
+        ),
+        Ok(0) => (ScanResult { target: sni.to_string(), ok: false, rtt_ms: 0.0 }, "eof".into()),
+        Ok(n) => (
+            ScanResult { target: sni.to_string(), ok: false, rtt_ms: 0.0 },
+            format!("unexpected:{}b:{:02x}", n, resp[0]),
+        ),
+        Err(e) => (ScanResult { target: sni.to_string(), ok: false, rtt_ms: 0.0 }, format!("read-err:{}", e.kind())),
     }
+}
+
+/// Probes a target IP:port using a real TLS ClientHello with `sni` and verifies a ServerHello response.
+pub fn probe_sni(target_addr: &str, sni: &str, timeout_ms: u64) -> ScanResult {
+    probe_sni_detail(target_addr, sni, timeout_ms).0
 }
 
 #[cfg(test)]
