@@ -545,6 +545,36 @@ pub fn scan_ipv4_opts(count: usize, opts: &ScanOptions) -> Vec<ScanResult> {
     scan_addrs_parallel(&addrs, opts)
 }
 
+/// Generates up to `count` random neighbor IPv4 addresses within the same `/24` subnet as `seed`.
+pub fn sample_neighbors_v4(seed: Ipv4Addr, count: usize) -> Vec<Ipv4Addr> {
+    let oct = seed.octets();
+    let max = count.min(254);
+    let mut out = Vec::with_capacity(max);
+    let mut used = [false; 256];
+    used[0] = true;
+    used[255] = true;
+    used[oct[3] as usize] = true;
+    let mut attempts = 0;
+    while out.len() < max && attempts < 1024 {
+        let r = random_bytes(1)[0];
+        attempts += 1;
+        if !used[r as usize] {
+            used[r as usize] = true;
+            out.push(Ipv4Addr::new(oct[0], oct[1], oct[2], r));
+        }
+    }
+    out
+}
+
+/// Scans neighbors in the same `/24` subnet as a healthy seed IPv4 address.
+pub fn scan_neighbors_opts(seed: Ipv4Addr, count: usize, opts: &ScanOptions) -> Vec<ScanResult> {
+    let addrs: Vec<SocketAddr> = sample_neighbors_v4(seed, count)
+        .into_iter()
+        .map(|ip| SocketAddr::new(ip.into(), opts.port))
+        .collect();
+    scan_addrs_parallel(&addrs, opts)
+}
+
 /// Backwards-compatible TCP-only IPv6 scan helper.
 pub fn scan_ipv6(count: usize, port: u16, timeout_ms: u64) -> Vec<ScanResult> {
     let opts = ScanOptions {
@@ -712,5 +742,19 @@ mod tests {
         assert_eq!(opts.effective_threads(), 25);
         assert_eq!(opts.effective_timeout(), Duration::from_millis(6000));
         assert!(opts.pace_delay().is_some());
+    }
+
+    #[test]
+    fn test_sample_neighbors_v4_unique_same_slash24() {
+        let seed = Ipv4Addr::new(104, 17, 107, 69);
+        let ns = sample_neighbors_v4(seed, 20);
+        assert_eq!(ns.len(), 20);
+        for ip in &ns {
+            let o = ip.octets();
+            assert_eq!([o[0], o[1], o[2]], [104, 17, 107]);
+            assert_ne!(o[3], 69);
+            assert_ne!(o[3], 0);
+            assert_ne!(o[3], 255);
+        }
     }
 }

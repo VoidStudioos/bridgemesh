@@ -291,6 +291,41 @@ fn handle_client(mut stream: TcpStream) {
             let results = scanner::find_snis_parallel(target, &snis, &opts);
             ("200 OK", "application/json", scanner::results_to_json(&results))
         }
+        "/api/scan/neighbors" => {
+            let ip_s = query_param(query, "ip").unwrap_or("1.1.1.1");
+            if let Ok(seed) = ip_s.parse::<std::net::Ipv4Addr>() {
+                let count = query_param(query, "count")
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(16)
+                    .min(128);
+                let port = query_param(query, "port")
+                    .and_then(|v| v.parse::<u16>().ok())
+                    .unwrap_or(443);
+                let threads = query_param(query, "threads")
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(16);
+                let sni = query_param(query, "sni").unwrap_or("www.cloudflare.com").to_string();
+                let frag = query_param(query, "fragment") == Some("1");
+                let gentle = query_param(query, "gentle") == Some("1");
+                let opts = scanner::ScanOptions {
+                    port,
+                    timeout_ms: 2000,
+                    threads,
+                    verify_tls: query_param(query, "tcp_only") != Some("1"),
+                    sni,
+                    fragment: if frag {
+                        scanner::FragmentConfig::antidpi_default()
+                    } else {
+                        scanner::FragmentConfig::default()
+                    },
+                    gentle,
+                };
+                let results = scanner::scan_neighbors_opts(seed, count, &opts);
+                ("200 OK", "application/json", scanner::results_to_json(&results))
+            } else {
+                ("400 Bad Request", "application/json", r#"{"error":"invalid ipv4"}"#.to_string())
+            }
+        }
         "/api/discovery" => ("200 OK", "application/json", "[]".to_string()),
         "/api/scan/status" => (
             "200 OK",

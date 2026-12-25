@@ -215,6 +215,7 @@
     <nav class="tabs">
       <button class="tab active" data-v="matrix" onclick="go('matrix')">نقشه‌ی مسیر</button>
       <button class="tab" data-v="bench" onclick="go('bench')">اسکنر و بنچمارک</button>
+      <button class="tab" data-v="cfscan" onclick="go('cfscan')">کلودفلر و SNI</button>
       <button class="tab" data-v="catalog" onclick="go('catalog')">کاتالوگ ۵۴ حالت</button>
       <button class="tab" data-v="settings" onclick="go('settings')">تنظیمات و بکاپ</button>
     </nav>
@@ -310,6 +311,40 @@
           <table>
             <thead><tr><th>رتبه</th><th>نام حالت</th><th>جهت</th><th>دانلود</th><th>آپلود</th><th>پینگ</th><th>جیتر</th><th>پایداری</th></tr></thead>
             <tbody id="scBody"><tr><td colspan="8" style="color:var(--muted)">هنوز تستی اجرا نشده.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2.5. CLOUDFLARE CLEAN IP & SNI FINDER -->
+    <section id="v-cfscan" class="view">
+      <div class="card">
+        <h2>اسکنر آی‌پی تمیز Cloudflare (IPv4 / IPv6 / همسایه) و SNI Finder</h2>
+        <div class="row" style="margin-bottom:10px">
+          <input id="cfCount" type="number" value="15" min="1" max="200" style="width:90px" title="تعداد IP" />
+          <input id="cfThreads" type="number" value="8" min="1" max="64" style="width:90px" title="ترد" />
+          <input id="cfPort" type="number" value="443" min="1" max="65535" style="width:90px" title="پورت" />
+          <input id="cfSni" value="www.cloudflare.com" placeholder="SNI برای تست TLS" style="flex:1;min-width:170px" dir="ltr" />
+          <input id="cfTarget" value="1.1.1.1:443" placeholder="هدف SNI Finder یا IP همسایه" style="flex:1;min-width:170px" dir="ltr" />
+        </div>
+        <div class="row" style="margin-bottom:12px">
+          <label class="chip" style="cursor:pointer"><input id="cfFrag" type="checkbox" checked /> Anti-DPI Fragment</label>
+          <label class="chip" style="cursor:pointer"><input id="cfGentle" type="checkbox" /> حالت ملایم (Gentle)</label>
+          <label class="chip" style="cursor:pointer"><input id="cfTcpOnly" type="checkbox" /> فقط TCP</label>
+          <button class="btn btn-primary" onclick="runCfScan('v4')">اسکن IPv4</button>
+          <button class="btn" onclick="runCfScan('v6')">اسکن IPv6</button>
+          <button class="btn" onclick="runCfScan('sni')">SNI Finder</button>
+          <button class="btn" onclick="runCfScan('neighbors')">اسکن همسایه /24</button>
+          <button class="btn btn-sm" onclick="copyCfHealthy()">کپی سالم‌ها</button>
+        </div>
+        <div id="cfStatus" style="font-size:12px;color:var(--down)">آماده. (برای تست دقیق، Anti-DPI Fragment روشن است)</div>
+      </div>
+      <div class="card">
+        <h2>نتایج اسکن</h2>
+        <div style="overflow-x:auto">
+          <table>
+            <thead><tr><th>#</th><th>آدرس / SNI</th><th>وضعیت</th><th>RTT</th><th>جزئیات</th></tr></thead>
+            <tbody id="cfBody"><tr><td colspan="5" style="color:var(--muted)">هنوز اسکنی اجرا نشده.</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -646,6 +681,48 @@
         b.className = 'chip mono' + (t.bbr ? ' ok' : '');
         document.getElementById('cRam').textContent = `RAM: ${(t.process_ram_mb || 0).toFixed(1)} MB`;
       } catch {}
+    }
+
+    let lastCfResults = [];
+    async function runCfScan(kind) {
+      const st = document.getElementById('cfStatus');
+      const count = document.getElementById('cfCount').value || 15;
+      const threads = document.getElementById('cfThreads').value || 8;
+      const port = document.getElementById('cfPort').value || 443;
+      const sni = encodeURIComponent(document.getElementById('cfSni').value.trim() || 'www.cloudflare.com');
+      const target = document.getElementById('cfTarget').value.trim() || '1.1.1.1:443';
+      const frag = document.getElementById('cfFrag').checked ? '&fragment=1' : '';
+      const gentle = document.getElementById('cfGentle').checked ? '&gentle=1' : '';
+      const tcpOnly = document.getElementById('cfTcpOnly').checked ? '&tcp_only=1' : '';
+      let url = '';
+      if (kind === 'v4') url = `/api/scan/v4?count=${count}&threads=${threads}&port=${port}&sni=${sni}${frag}${gentle}${tcpOnly}`;
+      else if (kind === 'v6') url = `/api/scan/v6?count=${count}&threads=${threads}&port=${port}&sni=${sni}${frag}${gentle}${tcpOnly}`;
+      else if (kind === 'sni') url = `/api/scan/sni?target=${encodeURIComponent(target)}&threads=${threads}${frag}${gentle}`;
+      else if (kind === 'neighbors') url = `/api/scan/neighbors?ip=${encodeURIComponent(target.split(':')[0])}&count=${count}&threads=${threads}&port=${port}&sni=${sni}${frag}${gentle}${tcpOnly}`;
+      st.textContent = 'در حال اسکن موازی...';
+      try {
+        const res = await fetch(url);
+        const rows = await res.json();
+        lastCfResults = Array.isArray(rows) ? rows : [];
+        const okCount = lastCfResults.filter(r => r.ok).length;
+        st.textContent = `انجام شد: ${okCount} سالم از ${lastCfResults.length} مورد.`;
+        document.getElementById('cfBody').innerHTML = lastCfResults.length ? lastCfResults.map((r, i) => `
+          <tr>
+            <td class="mono">${i + 1}</td>
+            <td class="mono" dir="ltr" style="text-align:left">${r.target}</td>
+            <td><span class="chip ${r.ok ? 'ok' : ''}">${r.ok ? 'OK' : 'FAIL'}</span></td>
+            <td class="mono">${r.ok ? r.rtt_ms.toFixed(1) + ' ms' : '-'}</td>
+            <td class="mono" style="color:var(--muted)">${r.detail || '-'}</td>
+          </tr>`).join('') : '<tr><td colspan="5" style="color:var(--muted)">موردی برنگشت.</td></tr>';
+      } catch (e) {
+        st.textContent = 'خطا در ارتباط با API اسکنر (این اندپوینت در نسخهٔ Rust فعال است).';
+      }
+    }
+    async function copyCfHealthy() {
+      const lines = lastCfResults.filter(r => r.ok).map(r => r.target).join('\n');
+      if (!lines) return toast('مورد سالمی برای کپی نیست.');
+      try { await navigator.clipboard.writeText(lines); toast(`${lastCfResults.filter(r => r.ok).length} مورد کپی شد.`); }
+      catch { toast('کپی ناموفق بود.'); }
     }
 
     loadAll(); refreshTel(); setInterval(refreshTel, 4000);
