@@ -9,6 +9,7 @@ mod mirage;
 mod presets;
 mod pulse;
 mod sarab;
+mod scanner;
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -29,6 +30,27 @@ fn main() {
         }
         "modes" => println!("{}", presets::modes_json()),
         "presets" => println!("{}", presets::presets_json()),
+        "scan-v6" => {
+            let count: usize = args.windows(2).find(|w| w[0] == "--count" || w[0] == "-count").and_then(|w| w[1].parse().ok()).unwrap_or(14);
+            let port: u16 = args.windows(2).find(|w| w[0] == "--port" || w[0] == "-port").and_then(|w| w[1].parse().ok()).unwrap_or(443);
+            for r in scanner::scan_ipv6(count, port, 1500) {
+                println!("{:<45} ok={:<5} rtt={:.1}ms", r.target, r.ok, r.rtt_ms);
+            }
+        }
+        "scan-v4" => {
+            let count: usize = args.windows(2).find(|w| w[0] == "--count" || w[0] == "-count").and_then(|w| w[1].parse().ok()).unwrap_or(15);
+            let port: u16 = args.windows(2).find(|w| w[0] == "--port" || w[0] == "-port").and_then(|w| w[1].parse().ok()).unwrap_or(443);
+            for r in scanner::scan_ipv4(count, port, 1500) {
+                println!("{:<24} ok={:<5} rtt={:.1}ms", r.target, r.ok, r.rtt_ms);
+            }
+        }
+        "find-sni" => {
+            let target = args.windows(2).find(|w| w[0] == "--target" || w[0] == "-target").map(|w| w[1].as_str()).unwrap_or("1.1.1.1:443");
+            for sni in scanner::DEFAULT_SNIS {
+                let r = scanner::probe_sni(target, sni, 2000);
+                println!("{:<24} ok={:<5} rtt={:.1}ms", r.target, r.ok, r.rtt_ms);
+            }
+        }
         "pair" => {
             let hub = args.windows(2).find(|w| w[0] == "--hub" || w[0] == "-hub").map(|w| w[1].as_str()).unwrap_or("127.0.0.1");
             let drv = args.windows(2).find(|w| w[0] == "--driver" || w[0] == "-driver").map(|w| w[1].as_str()).unwrap_or("bridgemesh");
