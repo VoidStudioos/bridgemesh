@@ -176,17 +176,17 @@
       font-size: 11.5px; max-height: 300px; margin: 10px 0 0;
     }
 
-    /* Slide-out Inspector Drawer (Left) */
+    /* Slide-out Inspector Drawer (Right - RTL native) */
     .drawer-bg {
       position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 70;
       display: none;
     }
     .drawer-bg.open { display: block; }
     .drawer {
-      position: fixed; top: 0; left: 0; bottom: 0; width: min(390px, 100%);
-      background: var(--surface); border-right: 1px solid var(--border-hi);
+      position: fixed; top: 0; right: 0; bottom: 0; width: min(390px, 100%);
+      background: var(--surface); border-left: 1px solid var(--border-hi);
       z-index: 80; padding: 20px; overflow: auto;
-      transform: translateX(-100%); transition: transform 0.2s ease;
+      transform: translateX(100%); transition: transform 0.2s ease;
     }
     .drawer.open { transform: translateX(0); }
     .drawer-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
