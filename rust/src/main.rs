@@ -10,6 +10,7 @@ mod presets;
 mod pulse;
 mod sarab;
 mod scanner;
+mod spoof;
 
 use std::fs;
 use std::io::{Read, Write};
@@ -92,6 +93,14 @@ fn main() {
         }
         "modes" => println!("{}", presets::modes_json()),
         "presets" => println!("{}", presets::presets_json()),
+        "spoof-profiles" => println!("{}", spoof::all_profiles_json()),
+        "spoof-test" => {
+            let prof = arg_val(&args, "--profile").unwrap_or("tls-appdata");
+            let text = arg_val(&args, "--text").unwrap_or("void-tunnel-ping");
+            let sni = arg_val(&args, "--sni").unwrap_or("www.cloudflare.com");
+            let pad: usize = arg_val(&args, "--pad").and_then(|v| v.parse().ok()).unwrap_or(24);
+            println!("{}", spoof::preview_json(prof, text, sni, pad));
+        }
         "scan-v6" => {
             let count: usize = arg_val(&args, "--count").and_then(|v| v.parse().ok()).unwrap_or(14);
             let opts = parse_scan_opts(&args);
@@ -210,6 +219,14 @@ fn handle_client(mut stream: TcpStream) {
         }
         "/api/modes" => ("200 OK", "application/json", presets::modes_json().to_string()),
         "/api/presets" => ("200 OK", "application/json", presets::presets_json().to_string()),
+        "/api/spoof/profiles" => ("200 OK", "application/json", spoof::all_profiles_json()),
+        "/api/spoof/preview" => {
+            let prof = query_param(query, "profile").unwrap_or("tls-appdata");
+            let text = query_param(query, "text").unwrap_or("void-tunnel-ping");
+            let sni = query_param(query, "sni").unwrap_or("www.cloudflare.com");
+            let pad = query_param(query, "pad").and_then(|v| v.parse::<usize>().ok()).unwrap_or(24);
+            ("200 OK", "application/json", spoof::preview_json(prof, text, sni, pad))
+        }
         "/api/sarab/check" => {
             let st = sarab::check_kernel();
             ("200 OK", "application/json", sarab::status_json(&st))
