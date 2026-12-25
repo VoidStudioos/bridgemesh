@@ -342,6 +342,27 @@ func All() []ModeSpec {
 			NativeRunnable: true, NativeDirection: dataplane.DirectionDirect, NativeWire: dataplane.WireTCP,
 			SummaryFA: "الهام‌گرفته از سراب: اتصال جداگانه‌ی هر کاربر (بدون HOL blocking)، ۴ مسیر روی هر پورت (IPv4 + ذخیره IPv6)، پوشاندن شروع اتصال با کلید مشترک، و بررسی آمادگی eBPF/Linux 6.6+.",
 		},
+		{
+			ID: "bm-rev-scrap", Priority: 50, Engine: "bridgemesh",
+			Name: "Reverse Scrap (HTTP Upload + nginx 404 Decoy)", Direction: "reverse",
+			Transport: "tcp", Cover: "scrap", DPILevel: "extreme",
+			NativeRunnable: true, NativeDirection: dataplane.DirectionReverse, NativeWire: dataplane.WireScrap,
+			SummaryFA: "الگوبرداری از BackPack Scrap: پوشش آپلود HTTP/1.1 با کوکی یک‌بارمصرف، AES-256-GCM AEAD، و پاسخ 404 شبیه nginx به اسکنرها.",
+		},
+		{
+			ID: "bm-rev-sudoku", Priority: 51, Engine: "bridgemesh",
+			Name: "Reverse Sudoku (Printable ASCII AEAD)", Direction: "reverse",
+			Transport: "tcp", Cover: "sudoku", DPILevel: "extreme",
+			NativeRunnable: true, NativeDirection: dataplane.DirectionReverse, NativeWire: dataplane.WireSudoku,
+			SummaryFA: "الگوبرداری از BackPack Sudoku: تبدیل استریم AES-256-GCM به کاراکترهای قابل‌چاپ ASCII برای عبور از فیلترهای تشخیص ترافیک رمزنگاری‌شده.",
+		},
+		{
+			ID: "bm-rev-entropy", Priority: 52, Engine: "bridgemesh",
+			Name: "Reverse Entropy (Low-Hamming AEAD)", Direction: "reverse",
+			Transport: "tcp", Cover: "entropy", DPILevel: "extreme",
+			NativeRunnable: true, NativeDirection: dataplane.DirectionReverse, NativeWire: dataplane.WireEntropy,
+			SummaryFA: "الگوبرداری از پوشش Entropy در BackPack Chameleon: کدگذاری کم‌چگالی (حداکثر ۲ بیت 1 در هر بایت) ضد تشخیص آنتروپی DPI.",
+		},
 	}
 }
 

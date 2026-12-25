@@ -33,7 +33,10 @@ const (
 	WireWSS       TransportWire = "wss"       // TLS 1.3 + WebSocket Upgrade
 	WireStealth   TransportWire = "stealth"   // Zero-fingerprint padded AES-256-GCM AEAD stream
 	WireLedger    TransportWire = "ledger"    // HTTP POST JSON log-shipper mimic + AES-256-GCM AEAD
-	WireChameleon TransportWire = "chameleon" // Per-connection rotating cover (stealth / ws / ledger)
+	WireScrap     TransportWire = "scrap"     // HTTP POST chunked upload + nginx 404 decoy + AES-256-GCM AEAD
+	WireSudoku    TransportWire = "sudoku"    // Printable ASCII (@.._) wrapper over AES-256-GCM AEAD
+	WireEntropy   TransportWire = "entropy"   // Low-Hamming-weight (<=2 bits) wrapper over AES-256-GCM AEAD
+	WireChameleon TransportWire = "chameleon" // Per-connection rotating cover (stealth / ws / ledger / scrap / sudoku / entropy)
 )
 
 const aeadMaxFrame = 64 * 1024
@@ -282,6 +285,54 @@ func clientHandshake(conn net.Conn, wire TransportWire, token string, targetPort
 		}
 		return newAEADConn(conn, token, nonce[:], true)
 
+	case WireScrap:
+		keyHex := hex.EncodeToString(nonce[:])
+		proofHex := hex.EncodeToString(proof[:])
+		req := fmt.Sprintf(
+			"POST /upload/chunk HTTP/1.1\r\nHost: static.edge-cdn.net\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nCookie: sid=%s.%s.%d\r\n\r\n",
+			keyHex, proofHex, targetPort,
+		)
+		if _, err := io.WriteString(conn, req); err != nil {
+			return nil, err
+		}
+		var ack [2]byte
+		if _, err := io.ReadFull(conn, ack[:]); err != nil || ack[0] != 0x4F || ack[1] != 0x4B {
+			return nil, errors.New("scrap handshake rejected")
+		}
+		return newAEADConn(conn, token, nonce[:], true)
+
+	case WireSudoku:
+		var hdr [26]byte
+		hdr[0] = 'S'
+		hdr[1] = 'K'
+		copy(hdr[2:18], nonce[:])
+		binary.BigEndian.PutUint16(hdr[18:20], targetPort)
+		copy(hdr[20:26], proof[:6])
+		if _, err := conn.Write(encodeASCII(hdr[:])); err != nil {
+			return nil, err
+		}
+		var ack [2]byte
+		if _, err := io.ReadFull(conn, ack[:]); err != nil || ack[0] != 0x4F || ack[1] != 0x4B {
+			return nil, errors.New("sudoku handshake rejected")
+		}
+		return newAEADConn(newSudokuConn(conn), token, nonce[:], true)
+
+	case WireEntropy:
+		var hdr [26]byte
+		hdr[0] = 0x01
+		hdr[1] = 0x02
+		copy(hdr[2:18], nonce[:])
+		binary.BigEndian.PutUint16(hdr[18:20], targetPort)
+		copy(hdr[20:26], proof[:6])
+		if _, err := newEntropyConn(conn).Write(hdr[:]); err != nil {
+			return nil, err
+		}
+		var ack [2]byte
+		if _, err := io.ReadFull(conn, ack[:]); err != nil || ack[0] != 0x4F || ack[1] != 0x4B {
+			return nil, errors.New("entropy handshake rejected")
+		}
+		return newAEADConn(newEntropyConn(conn), token, nonce[:], true)
+
 	case WireStealth:
 		var padB [1]byte
 		_, _ = rand.Read(padB[:])
@@ -426,6 +477,95 @@ func serverHandshake(conn net.Conn, wire TransportWire, token string) (net.Conn,
 			return nil, 0, err
 		}
 		ac, err := newAEADConn(newBufferedConn(conn, br), token, nonce, false)
+		return ac, port, err
+
+	case WireScrap:
+		var cookieHdr string
+		for {
+			line, err := br.ReadString('\n')
+			if err != nil {
+				return nil, 0, err
+			}
+			trimmed := strings.TrimSpace(line)
+			if trimmed == "" {
+				break
+			}
+			if strings.HasPrefix(strings.ToLower(trimmed), "cookie:") {
+				cookieHdr = strings.TrimSpace(trimmed[len("cookie:"):])
+			}
+		}
+		sid := strings.TrimPrefix(cookieHdr, "sid=")
+		parts := strings.SplitN(sid, ".", 3)
+		if len(parts) != 3 {
+			_, _ = io.WriteString(conn, "HTTP/1.1 404 Not Found\r\nServer: nginx\r\nContent-Length: 0\r\n\r\n")
+			return nil, 0, errors.New("invalid scrap cookie")
+		}
+		nonce, err1 := hex.DecodeString(parts[0])
+		gotProof, err2 := hex.DecodeString(parts[1])
+		var p int
+		_, _ = fmt.Sscanf(parts[2], "%d", &p)
+		port := uint16(p)
+		expected := computeProof(token, nonce, port)
+		if err1 != nil || err2 != nil || len(nonce) != 16 || !hmac.Equal(gotProof, expected[:]) {
+			_, _ = io.WriteString(conn, "HTTP/1.1 404 Not Found\r\nServer: nginx\r\nContent-Length: 0\r\n\r\n")
+			return nil, 0, errors.New("scrap token mismatch")
+		}
+		if err := checkAndRecordNonce(token, nonce); err != nil {
+			_, _ = io.WriteString(conn, "HTTP/1.1 404 Not Found\r\nServer: nginx\r\nContent-Length: 0\r\n\r\n")
+			return nil, 0, err
+		}
+		if _, err := conn.Write([]byte{0x4F, 0x4B}); err != nil {
+			return nil, 0, err
+		}
+		ac, err := newAEADConn(newBufferedConn(conn, br), token, nonce, false)
+		return ac, port, err
+
+	case WireSudoku:
+		var hdr [26]byte
+		sc := newSudokuConn(newBufferedConn(conn, br))
+		if _, err := io.ReadFull(sc, hdr[:]); err != nil {
+			return nil, 0, err
+		}
+		if hdr[0] != 'S' || hdr[1] != 'K' {
+			return nil, 0, errors.New("invalid sudoku magic")
+		}
+		nonce := hdr[2:18]
+		port := binary.BigEndian.Uint16(hdr[18:20])
+		expected := computeProof(token, nonce, port)
+		if !hmac.Equal(hdr[20:26], expected[:6]) {
+			return nil, 0, errors.New("sudoku token mismatch")
+		}
+		if err := checkAndRecordNonce(token, nonce); err != nil {
+			return nil, 0, err
+		}
+		if _, err := conn.Write([]byte{0x4F, 0x4B}); err != nil {
+			return nil, 0, err
+		}
+		ac, err := newAEADConn(sc, token, nonce, false)
+		return ac, port, err
+
+	case WireEntropy:
+		var hdr [26]byte
+		ec := newEntropyConn(newBufferedConn(conn, br))
+		if _, err := io.ReadFull(ec, hdr[:]); err != nil {
+			return nil, 0, err
+		}
+		if hdr[0] != 0x01 || hdr[1] != 0x02 {
+			return nil, 0, errors.New("invalid entropy magic")
+		}
+		nonce := hdr[2:18]
+		port := binary.BigEndian.Uint16(hdr[18:20])
+		expected := computeProof(token, nonce, port)
+		if !hmac.Equal(hdr[20:26], expected[:6]) {
+			return nil, 0, errors.New("entropy token mismatch")
+		}
+		if err := checkAndRecordNonce(token, nonce); err != nil {
+			return nil, 0, err
+		}
+		if _, err := conn.Write([]byte{0x4F, 0x4B}); err != nil {
+			return nil, 0, err
+		}
+		ac, err := newAEADConn(ec, token, nonce, false)
 		return ac, port, err
 
 	case WireStealth:
