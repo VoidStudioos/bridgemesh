@@ -19,6 +19,7 @@ import (
 	"github.com/VoidStudioos/bridgemesh/internal/dataplane"
 	"github.com/VoidStudioos/bridgemesh/internal/discovery"
 	"github.com/VoidStudioos/bridgemesh/internal/driver"
+	"github.com/VoidStudioos/bridgemesh/internal/ipv6"
 	"github.com/VoidStudioos/bridgemesh/internal/modes"
 	"github.com/VoidStudioos/bridgemesh/internal/outbound"
 	"github.com/VoidStudioos/bridgemesh/internal/peerbench"
@@ -131,6 +132,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/backup", s.handleBackup)
 	s.mux.HandleFunc("/api/cluster/nodes", s.handleClusterNodes)
 	s.mux.HandleFunc("/api/sarab/check", s.handleSarabCheck)
+	s.mux.HandleFunc("/api/ipv6/status", s.handleIPv6Status)
 
 	sub, _ := fs.Sub(webFS, "web")
 	s.mux.Handle("/", http.FileServer(http.FS(sub)))
@@ -730,6 +732,15 @@ func (s *Server) handleClusterNodes(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePresets(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, preset.All())
+}
+
+func (s *Server) handleIPv6Status(w http.ResponseWriter, _ *http.Request) {
+	addrs := ipv6.LocalGlobalIPv6()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"has_global_ipv6": len(addrs) > 0,
+		"addresses":       addrs,
+		"dual_stack":      true,
+	})
 }
 
 func (s *Server) handleSarabCheck(w http.ResponseWriter, _ *http.Request) {

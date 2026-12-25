@@ -4,6 +4,7 @@ mod bundle;
 mod codecs;
 mod crypto;
 mod dataplane;
+mod ipv6;
 mod mirage;
 mod presets;
 mod pulse;
