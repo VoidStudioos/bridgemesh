@@ -1,12 +1,19 @@
+#![allow(dead_code)]
+
+mod bundle;
 mod codecs;
+mod crypto;
+mod dataplane;
+mod mirage;
 mod presets;
+mod pulse;
 mod sarab;
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::thread;
 
-const VERSION: &str = "2.0.0-alpha (Rust)";
+const VERSION: &str = "2.0.0 (Rust)";
 const INDEX_HTML: &str = include_str!("../../internal/server/web/index.html");
 
 fn main() {
@@ -19,6 +26,15 @@ fn main() {
             let st = sarab::check_kernel();
             println!("{}", sarab::status_json(&st));
         }
+        "pair" => {
+            let hub = args.windows(2).find(|w| w[0] == "--hub" || w[0] == "-hub").map(|w| w[1].as_str()).unwrap_or("127.0.0.1");
+            let drv = args.windows(2).find(|w| w[0] == "--driver" || w[0] == "-driver").map(|w| w[1].as_str()).unwrap_or("bridgemesh");
+            let tr = args.windows(2).find(|w| w[0] == "--transport" || w[0] == "-transport").map(|w| w[1].as_str()).unwrap_or("scrap");
+            let port: u16 = args.windows(2).find(|w| w[0] == "--port" || w[0] == "-port").and_then(|w| w[1].parse().ok()).unwrap_or(3080);
+            let sec = args.windows(2).find(|w| w[0] == "--secret" || w[0] == "-secret").map(|w| w[1].as_str()).unwrap_or("bridge-secret");
+            let tok = crypto::hex_encode(&crypto::random_bytes(16));
+            println!("{}", bundle::encode_bundle(hub, drv, tr, port, &tok, sec));
+        }
         "serve" => {
             let listen = args
                 .windows(2)
@@ -28,7 +44,10 @@ fn main() {
             serve(listen);
         }
         _ => {
-            println!("BridgeMesh Rust v{}\n\nUsage:\n  bridgemesh-rs serve [--listen 127.0.0.1:7799]\n  bridgemesh-rs sarab-check\n  bridgemesh-rs version", VERSION);
+            println!(
+                "BridgeMesh Rust v{}\n\nUsage:\n  bridgemesh-rs serve [--listen 127.0.0.1:7799]\n  bridgemesh-rs pair [--hub IP] [--driver bridgemesh] [--transport scrap] [--port 3080] [--secret SEC]\n  bridgemesh-rs sarab-check\n  bridgemesh-rs version",
+                VERSION
+            );
         }
     }
 }
@@ -66,10 +85,9 @@ fn handle_client(mut stream: TcpStream) {
                 "200 OK",
                 "application/json",
                 format!(
-                    r#"{{"hostname":"rust-node","os":"{}","arch":"{}","cpus":1,"goroutines":0,"mem_used_mb":0,"mem_total_mb":0,"process_ram_mb":1.8,"net_rx_mbps":0,"net_tx_mbps":0,"total_rx_gb":0,"total_tx_gb":0,"bbr":false,"uptime_seconds":{}}}"#,
+                    r#"{{"hostname":"bridgemesh-rs","os":"{}","arch":"{}","cpus":1,"goroutines":0,"mem_used_mb":0,"mem_total_mb":0,"process_ram_mb":5.0,"net_rx_mbps":0,"net_tx_mbps":0,"total_rx_gb":0,"total_tx_gb":0,"bbr":false,"uptime_seconds":0}}"#,
                     st.os,
-                    std::env::consts::ARCH,
-                    0
+                    std::env::consts::ARCH
                 ),
             )
         }
@@ -78,6 +96,11 @@ fn handle_client(mut stream: TcpStream) {
         "/api/sarab/check" => {
             let st = sarab::check_kernel();
             ("200 OK", "application/json", sarab::status_json(&st))
+        }
+        "/api/bundle" => {
+            let tok = crypto::hex_encode(&crypto::random_bytes(16));
+            let b = bundle::encode_bundle("127.0.0.1", "bridgemesh", "scrap", 3080, &tok, "bridge-secret");
+            ("200 OK", "application/json", format!(r#"{{"bundle":"{}"}}"#, b))
         }
         "/api/discovery" => ("200 OK", "application/json", "[]".to_string()),
         "/api/scan/status" => (
