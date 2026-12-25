@@ -21,6 +21,7 @@ import (
 	"github.com/VoidStudioos/bridgemesh/internal/modes"
 	"github.com/VoidStudioos/bridgemesh/internal/outbound"
 	"github.com/VoidStudioos/bridgemesh/internal/peerbench"
+	"github.com/VoidStudioos/bridgemesh/internal/sarab"
 	"github.com/VoidStudioos/bridgemesh/internal/systemd"
 	"github.com/VoidStudioos/bridgemesh/internal/telemetry"
 	"github.com/VoidStudioos/bridgemesh/internal/watchdog"
@@ -126,6 +127,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/benchmark/all", s.handleBenchmarkAll)
 	s.mux.HandleFunc("/api/backup", s.handleBackup)
 	s.mux.HandleFunc("/api/cluster/nodes", s.handleClusterNodes)
+	s.mux.HandleFunc("/api/sarab/check", s.handleSarabCheck)
 
 	sub, _ := fs.Sub(webFS, "web")
 	s.mux.Handle("/", http.FileServer(http.FS(sub)))
@@ -703,6 +705,10 @@ func (s *Server) handleClusterNodes(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 	}
+}
+
+func (s *Server) handleSarabCheck(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, sarab.CheckKernel())
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

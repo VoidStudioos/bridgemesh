@@ -335,6 +335,13 @@ func All() []ModeSpec {
 			Transport: "gre+l2tp", Cover: "proto-47-41", DPILevel: "medium",
 			SummaryFA: "معادل کامل حامل‌های GRE و عبور L2TP/IPsec کرنل در پنل هاشم v3.5.0.",
 		},
+		{
+			ID: "bm-sarab-multipath", Priority: 49, Engine: "bridgemesh",
+			Name: "Sarab Multi-Path (4 Paths / Per-User / Key-Masked)", Direction: "direct",
+			Transport: "tcp-multipath", Cover: "key-masked-start", DPILevel: "high",
+			NativeRunnable: true, NativeDirection: dataplane.DirectionDirect, NativeWire: dataplane.WireTCP,
+			SummaryFA: "الهام‌گرفته از سراب: اتصال جداگانه‌ی هر کاربر (بدون HOL blocking)، ۴ مسیر روی هر پورت (IPv4 + ذخیره IPv6)، پوشاندن شروع اتصال با کلید مشترک، و بررسی آمادگی eBPF/Linux 6.6+.",
+		},
 	}
 }
 
